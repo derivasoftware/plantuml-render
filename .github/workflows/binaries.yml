@@ -15,6 +15,11 @@
 # reproducible — and each binary is then run on its own runner before the
 # release job attaches anything. The GitHub mirror is pushed by hand, so
 # pushing the tag is what triggers this.
+#
+# The release job uses gh, the GitHub CLI, on purpose: it attaches the
+# assets to the release on the GitHub mirror, where glab does not reach.
+# A documented exception to DDEV-1117, which moved every other gh call in
+# deriva to glab.
 name: binaries
 
 on:

@@ -5,6 +5,9 @@
 # SHA256SUMS), packs the npm tarball, uploads every asset one by one and
 # publishes the release as latest. Needs bun, gh (authenticated) and a
 # notes file: scripts/release.sh 0.13.0 notes.md
+# gh, the GitHub CLI, is deliberate here: the release lives on the GitHub
+# mirror, where glab does not reach. A documented exception to DDEV-1117,
+# which moved every other gh call in deriva to glab.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${1:?usage: scripts/release.sh <version> <notes.md>}
