@@ -1,0 +1,15 @@
+verification:
+  id: VER-00035-1
+  req_id: REQ-00024-1
+  title: Layout and frontend tests draw activity loops right-way up and label a loop's exit once; every diagram of the activity corpus renders deterministically from its top
+  description: >
+    A while and a repeat with backward are read back from the SVG: start above the decision and the body on the right side of it. A repeat or while without 'not' labels only its way back. The corpus in tests/corpus/activity (one diagram per construct, PlantUML's drawing beside each) renders the same twice, and no node of a flow sits above its start (PUML-128).
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::draws a while right-way up, start then decision then body
+    - tests/integration/activity.test.ts::draws a repeat with backward right-way up, start then body then decision
+    - tests/integration/activity.test.ts::labels a loop's way back with its 'is' label once, and its exit only with 'not'
+    - tests/integration/activity-corpus.test.ts::holds a PlantUML reference beside every diagram
+    - tests/integration/activity-corpus.test.ts::draws every diagram of the corpus the same way twice
+    - tests/integration/activity-corpus.test.ts::starts every flow of the corpus at the top, no node above its start
+  status: DRAFT

@@ -19,6 +19,9 @@ export interface CstNode {
   children: CstNode[];
   namedChildren: CstNode[];
   childForFieldName(name: string): CstNode | null;
+  /** Offset of the node in the source; tree-sitter sets it, a hand-built
+   * node may leave it out. */
+  startIndex?: number;
 }
 
 type Node = CstNode;

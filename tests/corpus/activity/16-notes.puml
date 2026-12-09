@@ -1,0 +1,12 @@
+@startuml
+start
+:Leer;
+note right: una nota corta
+:Procesar;
+note left
+  una nota
+  de varias líneas
+end note
+floating note right: flotante
+stop
+@enduml

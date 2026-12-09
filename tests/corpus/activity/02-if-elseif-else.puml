@@ -1,0 +1,14 @@
+@startuml
+start
+if (¿Rojo?) then (sí)
+  :Parar;
+elseif (¿Ámbar?) then (sí)
+  :Frenar;
+elseif (¿Verde?) then (sí)
+  :Seguir;
+else (no)
+  :Esperar;
+endif
+:Fin del cruce;
+stop
+@enduml

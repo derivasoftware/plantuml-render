@@ -1,0 +1,12 @@
+@startuml
+|Agente|
+start
+:Abrir MR;
+|Revisor|
+:Revisar;
+|Agente|
+:Corregir;
+|Owner|
+:Fusionar;
+stop
+@enduml

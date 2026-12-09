@@ -1,0 +1,10 @@
+@startuml
+start
+fork
+  :Ruta A;
+fork again
+  :Ruta B;
+end merge
+:Seguir;
+stop
+@enduml

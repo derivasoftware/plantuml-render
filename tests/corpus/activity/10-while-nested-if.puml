@@ -1,0 +1,13 @@
+@startuml
+start
+while (¿Hay tareas?) is (sí)
+  :Tomar tarea;
+  if (¿Bloqueada?) then (sí)
+    :Aparcar;
+  else (no)
+    :Hacer;
+  endif
+endwhile (no)
+:Cerrar;
+stop
+@enduml

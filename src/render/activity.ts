@@ -75,6 +75,15 @@ export function activityToIr(root: Node): RenderIr {
     const l = node.childForFieldName("label");
     return l ? paren(l.text) || undefined : undefined;
   };
+  /** A loop's exit label: the branch label other than its `is (...)` one.
+   * Compared by position: the CST hands out a fresh object per fetch, so
+   * identity never matches and the `is` label was taken for the exit too
+   * ("sí" on both edges, PUML-128). */
+  const exitLabel = (node: Node) => {
+    const again = node.childForFieldName("label");
+    const same = (l: Node) => (l.startIndex !== undefined ? l.startIndex === again?.startIndex : l.text === again?.text);
+    return branchLabels(node).filter((l) => !same(l)).map((l) => paren(l.text)).pop() || undefined;
+  };
   const statementsOf = (node: Node) => node.namedChildren.filter((c) => !["condition", "branch_label", "action_text", "identifier", "string", "color", "fork_label", "lane_text"].includes(c.type));
 
   const visit = (node: Node): void => {
@@ -155,7 +164,7 @@ export function activityToIr(root: Node): RenderIr {
         const decision = add("decision", paren(node.childForFieldName("condition")?.text));
         const labels = branchLabels(node);
         const again = fieldLabel(node);
-        const exit = labels.filter((l) => l !== node.childForFieldName("label")).map((l) => paren(l.text)).pop();
+        const exit = exitLabel(node);
         loops.push({ exits: [] });
         open = [{ from: decision, label: again }];
         for (const s of statementsOf(node)) visit(s);
@@ -175,7 +184,7 @@ export function activityToIr(root: Node): RenderIr {
         const decision = add("decision", paren(node.childForFieldName("condition")?.text));
         const labels = branchLabels(node);
         const again = fieldLabel(node);
-        const exit = labels.filter((l) => l !== node.childForFieldName("label")).map((l) => paren(l.text)).pop();
+        const exit = exitLabel(node);
         open = [{ from: decision, label: again }];
         for (const s of backward) visit(s);
         if (entry) connect(open, entry);

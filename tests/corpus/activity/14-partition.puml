@@ -1,0 +1,11 @@
+@startuml
+start
+partition Preparación {
+:Leer;
+:Validar;
+}
+partition "Publicación" {
+  :Publicar;
+}
+stop
+@enduml

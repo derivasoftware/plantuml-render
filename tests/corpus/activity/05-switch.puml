@@ -1,0 +1,13 @@
+@startuml
+start
+switch (¿Tipo?)
+case (epic)
+  :Listar hijos;
+case (task)
+  :Mostrar tarea;
+case (bug)
+  :Abrir incidencia;
+endswitch
+:Informar;
+stop
+@enduml

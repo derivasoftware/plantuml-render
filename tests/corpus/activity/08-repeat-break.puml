@@ -1,0 +1,12 @@
+@startuml
+start
+repeat
+  :Leer línea;
+  if (¿Fin de fichero?) then (sí)
+    break
+  endif
+  :Procesar línea;
+repeat while (¿Más?) is (sí) not (no)
+:Cerrar;
+stop
+@enduml

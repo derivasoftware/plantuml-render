@@ -1,0 +1,10 @@
+@startuml
+start
+split
+  :Entrada web;
+split again
+  :Entrada CLI;
+end split
+:Procesar;
+stop
+@enduml

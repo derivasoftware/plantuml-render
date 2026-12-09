@@ -1,0 +1,9 @@
+@startuml
+start
+:Uno;
+-> etiqueta de flecha;
+:Dos;
+-[#red]-> roja;
+:Tres;
+stop
+@enduml
