@@ -154,15 +154,16 @@ describe("activityToIr", () => {
       "else (no)", ":c;",
       "endif", ":after;",
     );
-    expect(ir.nodes.filter((n) => n.kind === "decision").map((n) => n.label)).toEqual(["ok?", "other?"]);
+    expect(ir.nodes.filter((n) => n.kind === "decision").map((n) => n.classifier ?? n.label)).toEqual(["ok?", "other?", "merge"]);
     expect(ir.edges).toEqual([
       { from: "decision-1", to: "action-1", kind: "flow", label: "yes" },
       { from: "decision-1", to: "decision-2", kind: "flow" },
       { from: "decision-2", to: "action-2", kind: "flow", label: "maybe" },
       { from: "decision-2", to: "action-3", kind: "flow", label: "no" },
-      { from: "action-1", to: "action-4", kind: "flow" },
-      { from: "action-2", to: "action-4", kind: "flow" },
-      { from: "action-3", to: "action-4", kind: "flow" },
+      { from: "action-1", to: "merge-1", kind: "flow" },
+      { from: "action-2", to: "merge-1", kind: "flow" },
+      { from: "action-3", to: "merge-1", kind: "flow" },
+      { from: "merge-1", to: "action-4", kind: "flow" },
     ]);
   });
 
@@ -170,19 +171,21 @@ describe("activityToIr", () => {
     const ir = toIr("if (ok?) then (yes)", ":a;", "endif", ":after;");
     expect(ir.edges).toEqual([
       { from: "decision-1", to: "action-1", kind: "flow", label: "yes" },
-      { from: "action-1", to: "action-2", kind: "flow" },
-      { from: "decision-1", to: "action-2", kind: "flow" },
+      { from: "action-1", to: "merge-1", kind: "flow" },
+      { from: "decision-1", to: "merge-1", kind: "flow" },
+      { from: "merge-1", to: "action-2", kind: "flow" },
     ]);
   });
 
   it("maps switch cases to labelled branches of one decision", () => {
     const ir = toIr("switch (x?)", "case (one)", ":a;", "case (two)", ":b;", "endswitch", ":after;");
-    expect(ir.nodes.filter((n) => n.kind === "decision").map((n) => n.label)).toEqual(["x?"]);
+    expect(ir.nodes.filter((n) => n.kind === "decision").map((n) => n.classifier ?? n.label)).toEqual(["x?", "merge"]);
     expect(ir.edges).toEqual([
       { from: "decision-1", to: "action-1", kind: "flow", label: "one" },
       { from: "decision-1", to: "action-2", kind: "flow", label: "two" },
-      { from: "action-1", to: "action-3", kind: "flow" },
-      { from: "action-2", to: "action-3", kind: "flow" },
+      { from: "action-1", to: "merge-1", kind: "flow" },
+      { from: "action-2", to: "merge-1", kind: "flow" },
+      { from: "merge-1", to: "action-3", kind: "flow" },
     ]);
   });
 
@@ -195,10 +198,11 @@ describe("activityToIr", () => {
     ]);
   });
 
-  it("sends a `break` to whatever follows the loop", () => {
+  it("sends a `break` to whatever follows the loop, through the merge where it meets the loop's exit", () => {
     const ir = toIr("while (more?) is (yes)", "if (fail?) then (y)", "break", "endif", "endwhile (no)", ":after;");
-    expect(ir.edges).toContainEqual({ from: "decision-2", to: "action-1", kind: "flow", label: "y" });
-    expect(ir.edges).toContainEqual({ from: "decision-1", to: "action-1", kind: "flow", label: "no" });
+    expect(ir.edges).toContainEqual({ from: "decision-2", to: "merge-1", kind: "flow", label: "y" });
+    expect(ir.edges).toContainEqual({ from: "decision-1", to: "merge-1", kind: "flow", label: "no" });
+    expect(ir.edges).toContainEqual({ from: "merge-1", to: "action-1", kind: "flow" });
   });
 
   it("draws a repeat body before its decision, with the backward action on the way back", () => {
@@ -234,11 +238,12 @@ describe("activityToIr", () => {
     ]);
   });
 
-  it("draws no join bar for `end merge`: the branches reach the next node directly", () => {
+  it("draws no join bar for `end merge`: the branches rejoin at a merge diamond", () => {
     const ir = toIr("fork", ":a;", "fork again", ":b;", "end merge", ":c;");
     expect(ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier)).toEqual(["fork"]);
-    expect(ir.edges).toContainEqual({ from: "action-1", to: "action-3", kind: "flow" });
-    expect(ir.edges).toContainEqual({ from: "action-2", to: "action-3", kind: "flow" });
+    expect(ir.edges).toContainEqual({ from: "action-1", to: "merge-1", kind: "flow" });
+    expect(ir.edges).toContainEqual({ from: "action-2", to: "merge-1", kind: "flow" });
+    expect(ir.edges).toContainEqual({ from: "merge-1", to: "action-3", kind: "flow" });
   });
 
   it("gives a split no bars: each branch hangs off what came before", () => {

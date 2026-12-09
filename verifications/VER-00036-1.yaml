@@ -1,0 +1,12 @@
+verification:
+  id: VER-00036-1
+  req_id: REQ-00024-1
+  title: Frontend tests rejoin activity branches at a merge diamond and enter a repeat's way back at its own diamond
+  description: >
+    The branches of an if, a switch and an end merge meet at one merge diamond each before the next node; a repeat without an initial action has an entry diamond that its way back enters, never the join bar before the loop; a break and the loop's exit meet at a merge before what follows (PUML-129).
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::rejoins the branches of an if, a switch and an end merge at one merge diamond each
+    - tests/integration/activity.test.ts::enters a repeat's way back at its own diamond, never at the node before the loop
+    - tests/integration/activity.test.ts::meets a break and the loop's exit at a merge before what follows the loop
+  status: DRAFT

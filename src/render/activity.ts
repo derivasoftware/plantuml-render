@@ -70,6 +70,13 @@ export function activityToIr(root: Node): RenderIr {
     last = id;
     return id;
   };
+  /** Where the flows left by a branch construct rejoin: a merge diamond
+   * (an unlabelled decision) when more than one survives, as PlantUML draws
+   * it; a lone survivor runs on, and none leaves the flow closed (PUML-129). */
+  const merge = (ends: Open[]) => {
+    open = ends;
+    if (ends.length > 1) add("decision", "", { classifier: "merge" });
+  };
   const branchLabels = (node: Node) => node.namedChildren.filter((c) => c.type === "branch_label");
   const fieldLabel = (node: Node) => {
     const l = node.childForFieldName("label");
@@ -145,7 +152,7 @@ export function activityToIr(root: Node): RenderIr {
           }
         }
         if (!elseTaken) ends.push({ from: previous });
-        open = ends;
+        merge(ends);
         return;
       }
       case "switch_block": {
@@ -157,7 +164,7 @@ export function activityToIr(root: Node): RenderIr {
           for (const s of statementsOf(c)) visit(s);
           ends.push(...open);
         }
-        open = ends;
+        merge(ends);
         return;
       }
       case "while_block": {
@@ -169,14 +176,18 @@ export function activityToIr(root: Node): RenderIr {
         open = [{ from: decision, label: again }];
         for (const s of statementsOf(node)) visit(s);
         connect(open, decision);
-        open = [{ from: decision, label: exit }, ...loops.pop()!.exits];
+        merge([{ from: decision, label: exit }, ...loops.pop()!.exits]);
         return;
       }
       case "repeat_block": {
         const first = nodes.length;
         loops.push({ exits: [] });
         const init = node.childForFieldName("action");
+        // The way back enters the loop at its top: the first action when the
+        // repeat names one (`repeat :ask;`), else a diamond of its own, never
+        // whatever preceded the loop (a fork's bar, PUML-129).
         if (init) add("action", actionText(init.text));
+        else add("decision", "", { classifier: "merge" });
         const body = statementsOf(node).filter((s) => !(s.type === "activity_action" && s.childForFieldName("direction")));
         const backward = statementsOf(node).filter((s) => s.type === "activity_action" && s.childForFieldName("direction"));
         for (const s of body) visit(s);
@@ -188,7 +199,7 @@ export function activityToIr(root: Node): RenderIr {
         open = [{ from: decision, label: again }];
         for (const s of backward) visit(s);
         if (entry) connect(open, entry);
-        open = [{ from: decision, label: exit }, ...loops.pop()!.exits];
+        merge([{ from: decision, label: exit }, ...loops.pop()!.exits]);
         return;
       }
       case "fork_block": {
@@ -204,8 +215,11 @@ export function activityToIr(root: Node): RenderIr {
           for (const s of branch) visit(s);
           ends.push(...open);
         }
-        open = ends;
-        if (!/end\s+merge\s*$/.test(node.text.trim())) add("bar", "", { classifier: "join" });
+        if (/end\s+merge\s*$/.test(node.text.trim())) merge(ends);
+        else {
+          open = ends;
+          add("bar", "", { classifier: "join" });
+        }
         return;
       }
       case "split_block": {
