@@ -1,0 +1,12 @@
+verification:
+  id: VER-00040-1
+  req_id: REQ-00024-1
+  title: Layout tests draw activity notes on their side, in their node's row, with every line, floating ones without a connector
+  description: >
+    In corpus 16 the right note lies right of its node and the left note left of its node, each nearer its node's row than the next; every line of the block note and the floating note are drawn, and nothing joins the floating note; a render-IR document carrying before validates and draws (PUML-132).
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::draws a note on the side its node names, in that node's row
+    - tests/integration/activity.test.ts::draws every line of a note and a floating note without a connector
+    - tests/integration/activity.test.ts::accepts the before hint in a document given as render-IR
+  status: DRAFT

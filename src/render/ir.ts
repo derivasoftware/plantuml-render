@@ -66,6 +66,9 @@ export interface IrNode extends IrLinks {
    * drawn straight across. Never drawn itself; a consumer may ignore it
    * (PUML-131). */
   beside?: string;
+  /** Layout hint: lay this node out in the row of the node with this id,
+   * ahead of it, as a note on its left (PUML-132). Otherwise as beside. */
+  before?: string;
   label: string;
   classifier?: string;
   stereotype?: string;
