@@ -1,4 +1,4 @@
-// @covers render.engine.absolutePositions, render.engine.acrossRoute, render.engine.adaptContainers, render.engine.anchor, render.engine.applyDeltas
+// @covers render.engine.absolutePositions, render.engine.acrossRoute, render.engine.colorKey, render.engine.colouredMarkers, render.engine.adaptContainers, render.engine.anchor, render.engine.applyDeltas
 // @covers render.engine.arrowScale, render.engine.bundleParallel, render.engine.classifierOf, render.engine.danglingNotice
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   absolutePositions,
   acrossRoute,
+  colorKey,
+  colouredMarkers,
   adaptContainers,
   anchor,
   applyDeltas,
@@ -471,6 +473,27 @@ describe("toElk", () => {
     const key = "elk.layered.spacing.nodeNodeBetweenLayers";
     expect(toElk(doc([box("a"), box("b")], [edge("a", "b", { kind: "flow" })])).root.layoutOptions![key]).toBe("36");
     expect(toElk(doc([box("a"), box("b")], [edge("a", "b")])).root.layoutOptions![key]).toBe("56");
+  });
+});
+
+describe("colorKey", () => {
+  it("turns a colour into an id suffix of letters and digits only", () => {
+    expect(colorKey("red")).toBe("-c-red");
+    expect(colorKey("#FF0000")).toBe("-c-FF0000");
+  });
+});
+
+describe("colouredMarkers", () => {
+  const base = '<marker id="ptri-solid"><path class="pr-solid" d="M1,1"/></marker><marker id="parrow"><path class="pr-open" d="M1,1"/></marker>';
+  it("repeats every marker once per colour, under its own id, painted in that colour", () => {
+    const out = colouredMarkers(base, ["red", "red", "#00F"]);
+    expect(out.match(/<marker /g)).toHaveLength(4);
+    expect(out).toContain('<marker id="ptri-solid-c-red"><path class="pr-solid" style="stroke:red;fill:red"');
+    expect(out).toContain('<marker id="parrow-c-00F"><path class="pr-open" style="stroke:#00F;"');
+  });
+
+  it("adds nothing when no edge has a colour", () => {
+    expect(colouredMarkers(base, [])).toBe("");
   });
 });
 

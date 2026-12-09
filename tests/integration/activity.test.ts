@@ -59,7 +59,7 @@ describe("activity frontend", () => {
     const ir = await pumlToIr(
       "@startuml\nstart\nfork\n  :a;\nfork again\n  :b;\nend fork\nfork\n  :c;\nfork again\n  :d;\nend merge\nsplit\n  :e;\nsplit again\n  :f;\nend split\nswitch (m?)\ncase (1)\n  :g;\ncase (2)\n  :h;\nendswitch\nstop\n@enduml\n",
     );
-    expect(ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier)).toEqual(["fork", "join", "fork"]);
+    expect(ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier)).toEqual(["fork", "join", "fork", "split", "split"]);
     expect(flows(ir)).toEqual(
       expect.arrayContaining([
         "fork-1>action-1",
@@ -69,10 +69,12 @@ describe("activity frontend", () => {
         "join-1>fork-2",
         "action-3>merge-1",
         "action-4>merge-1",
-        "merge-1>action-5",
-        "merge-1>action-6",
-        "action-5>decision-1",
-        "action-6>decision-1",
+        "merge-1>split-1",
+        "split-1>action-5",
+        "split-1>action-6",
+        "action-5>split-2",
+        "action-6>split-2",
+        "split-2>decision-1",
         "decision-1>action-7:1",
         "decision-1>action-8:2",
         "action-7>merge-2",
@@ -434,5 +436,40 @@ describe("a loop's way back (PUML-141)", () => {
     const m = box(svg, merge);
     expect(back[0].y).toBe(Math.round((m.y0 + m.y1) / 2));
     expect(back[1].y).toBe(back[0].y); // out sideways from a corner
+  });
+});
+
+describe("activity split, arrow colour and branch labels (PUML-133)", () => {
+  const corpus = (name: string) => readFileSync(join(import.meta.dirname, "..", "corpus", "activity", name), "utf8");
+
+  it("draws a split as two thin lines in the edge colour, the branches leaving one and meeting at the other", async () => {
+    const ir = await pumlToIr(corpus("13-split.puml"));
+    const svg = await renderSvg(ir);
+    const lines = [...svg.matchAll(/class="pr-bar pr-classifier-split"><rect x="[\d.-]+" y="[\d.-]+" width="[\d.]+" height="([\d.]+)"/g)];
+    expect(lines.map((m) => Number(m[1]))).toEqual([2, 2]);
+    expect(flows(ir)).toEqual(expect.arrayContaining(["split-1>action-1", "split-1>action-2", "action-1>split-2", "action-2>split-2"]));
+  });
+
+  it("draws an arrow and its arrowhead in the colour the arrow names, the others in the theme's", async () => {
+    const ir = await pumlToIr(corpus("20-arrow-labels.puml"));
+    const svg = await renderSvg(ir);
+    const red = [...svg.matchAll(/<path class="pr-edge pr-edge-flow" d="[^"]*" marker-end="url\(#[^)]*-c-red\)" style="stroke:red"\/>/g)];
+    expect(red).toHaveLength(1);
+    expect(svg).toMatch(/<marker id="[^"]*-c-red"[^>]*>[^<]*<path[^>]*style="stroke:red;/);
+    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)].length).toBeGreaterThan(1);
+  });
+
+  it("puts a branch's label where it leaves its decision, nearer the diamond than the node it leads to", async () => {
+    const ir = await pumlToIr(corpus("01-if-else.puml"));
+    const svg = await renderSvg(ir);
+    const decision = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+    // the diamond's lowest point, where its branches leave it
+    const d = svg.match(new RegExp(`data-id="${decision.id}" class="pr-decision[^"]*"><path d="([^"]*)"`))![1];
+    const dy = Math.max(...[...d.matchAll(/-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])));
+    for (const edge of ir.edges.filter((e) => e.from === decision.id)) {
+      const ly = Number(svg.match(new RegExp(`<text class="pr-edge-label" x="-?[\\d.]+" y="(-?[\\d.]+)">${edge.label}<`))![1]);
+      const ty = tops(svg).get(edge.to)!;
+      expect(Math.abs(ly - dy), edge.label).toBeLessThan(Math.abs(ty - ly));
+    }
   });
 });

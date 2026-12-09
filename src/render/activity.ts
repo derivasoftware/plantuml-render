@@ -37,6 +37,17 @@ export const paren = (s: string | undefined) => (s ?? "").replace(/^\(/, "").rep
 export const actionText = (s: string) =>
   s.replace(/^#\S+/, "").replace(/^:/, "").replace(/[;|<>/\]}]\s*$/, "").trim();
 
+/** The colour an arrow operator names, `-[#red]->` or `-[#FF0000,dashed]->`,
+ * as a colour name or a hex value; undefined when it names none (PUML-133). */
+export function arrowColor(operator: string): string | undefined {
+  const inside = /\[([^\]]*)\]/.exec(operator)?.[1] ?? "";
+  for (const part of inside.split(/[,;]/)) {
+    const m = /^\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[A-Za-z]+)\s*$/.exec(part);
+    if (m) return /^(?:[0-9a-fA-F]{3}){1,2}$/.test(m[1]) ? `#${m[1]}` : m[1].toLowerCase();
+  }
+  return undefined;
+}
+
 export function activityToIr(root: Node): RenderIr {
   const nodes: IrNode[] = [];
   const edges: IrEdge[] = [];
@@ -48,6 +59,8 @@ export function activityToIr(root: Node): RenderIr {
   };
   let open: Open[] = [];
   let pendingLabel: string | undefined;
+  /** The colour an arrow like `-[#red]->` gives the next edge (PUML-133). */
+  let pendingColor: string | undefined;
   /** The decision whose axis the next node returns to (PUML-135). */
   let pendingUnder: string | undefined;
   let lane: string | undefined;
@@ -71,9 +84,10 @@ export function activityToIr(root: Node): RenderIr {
   const connect = (targets: Open[], to: string) => {
     for (const o of targets) {
       const label = [o.label, pendingLabel].filter(Boolean).join(" ") || undefined;
-      edges.push({ from: o.from, to, kind: "flow", label });
+      edges.push({ from: o.from, to, kind: "flow", label, ...(pendingColor ? { color: pendingColor } : {}) });
     }
     pendingLabel = undefined;
+    pendingColor = undefined;
   };
   const add = (kind: IrNode["kind"], label: string, extra: Partial<IrNode> = {}): string => {
     const id = nextId(extra.classifier ?? kind);
@@ -147,6 +161,8 @@ export function activityToIr(root: Node): RenderIr {
       case "activity_arrow": {
         const l = node.childForFieldName("label")?.text.replace(/;\s*$/, "").trim();
         if (l) pendingLabel = l;
+        const color = arrowColor(node.namedChildren.find((c) => c.type === "arrow_operator")?.text ?? "");
+        if (color) pendingColor = color;
         return;
       }
       case "if_block": {
@@ -250,6 +266,9 @@ export function activityToIr(root: Node): RenderIr {
         return;
       }
       case "split_block": {
+        // PlantUML draws a split as a line its branches leave from and one
+        // they meet at: thin bars, not fork bars (PUML-133)
+        add("bar", "", { classifier: "split" });
         const base = open;
         const branches: Node[][] = [[]];
         for (const c of node.namedChildren) {
@@ -263,6 +282,7 @@ export function activityToIr(root: Node): RenderIr {
           ends.push(...open);
         }
         open = ends;
+        if (ends.length > 0) add("bar", "", { classifier: "split" });
         return;
       }
       case "partition_block": {

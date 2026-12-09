@@ -11,6 +11,9 @@ namespace render.activity {
   class activityToIr <<function>> {
     + activityToIr()
   }
+  class arrowColor <<function>> {
+    + arrowColor()
+  }
   class actionText <<function>> {
     + actionText()
   }

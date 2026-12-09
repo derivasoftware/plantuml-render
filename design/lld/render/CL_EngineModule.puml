@@ -18,6 +18,12 @@ namespace render.engine {
   class acrossRoute <<function>> {
     + acrossRoute()
   }
+  class colorKey <<function>> {
+    + colorKey()
+  }
+  class colouredMarkers <<function>> {
+    + colouredMarkers()
+  }
   class adaptContainers <<function>> {
     + adaptContainers()
   }

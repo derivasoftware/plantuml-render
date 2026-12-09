@@ -102,6 +102,9 @@ export interface IrEdge extends IrLinks {
   order?: number;
   /** Dashed message core (responses, PlantUML `-->`). */
   dashed?: boolean;
+  /** The colour the line and its arrowhead are drawn in, as PlantUML's
+   * `-[#red]->` gives it: a colour name or a hex value (PUML-133). */
+  color?: string;
 }
 
 /** One piece of page furniture: its lines, and where it sits across the

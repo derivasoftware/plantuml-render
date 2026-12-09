@@ -78,6 +78,7 @@ export const STYLE = `
   .pr-diagram .pr-action text, .pr-diagram .pr-decision text { text-anchor: middle; }
   .pr-diagram .pr-decision > path { fill: var(--pr-head-enum); stroke: var(--pr-stroke); }
   .pr-diagram .pr-start circle, .pr-diagram .pr-bar rect, .pr-diagram .pr-end .pr-core { fill: var(--pr-text); stroke: none; }
+  .pr-diagram .pr-classifier-split rect { fill: var(--pr-edge); }
   .pr-diagram .pr-end .pr-ring { fill: var(--pr-box-fill); stroke: var(--pr-text); stroke-width: 1.5px; }
   .pr-diagram .pr-end .pr-cross { fill: none; stroke: var(--pr-text); stroke-width: 1.5px; }
   .pr-diagram .pr-classifier-swimlane > rect { fill: var(--pr-box-fill); stroke: var(--pr-container-stroke); }
