@@ -39,3 +39,12 @@ The bundled frontend sets it on what follows an if whose other branches
 stop, so the flow comes back under the decision as in PlantUML. It is
 never drawn, a consumer may ignore it, and a document without it lays out
 as before (contract v1, additive; 0.28.0).
+
+`beside` (optional, on a node) is a layout hint too: the node continues
+the row of the node it names, after it, and a flow edge between the two is
+drawn straight across. The bundled frontend sets it on each elseif
+decision, so the chain reads on one row as in PlantUML. The renderer
+honours it at the top level of a diagram; inside a container the chain
+keeps its staircase (PUML-139). It is never drawn, a consumer may ignore
+it, and a document without it lays out as before (contract v1, additive;
+0.29.0).

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { renderSvg } from "../../src/render/engine.js";
@@ -265,5 +268,59 @@ describe("activity flow back to the axis (PUML-135)", () => {
     expect(() => validateIr(doc)).not.toThrow();
     const svg = await renderSvg(validateIr(doc));
     expect(svg).toContain('data-id="b"');
+  });
+});
+
+describe("activity elseif row (PUML-131)", () => {
+  const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "02-if-elseif-else.puml"), "utf8");
+  const middles = (svg: string) => {
+    const out = new Map<string, number>();
+    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-action"><rect x="-?[\d.]+" y="(-?[\d.]+)" width="[\d.]+" height="([\d.]+)"/g)) out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
+    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-decision[^"]*"><path d="M-?[\d.]+,(-?[\d.]+)/g)) out.set(m[1], Number(m[2]));
+    return out;
+  };
+
+  it("draws an elseif chain on one row and its branch actions on the next", async () => {
+    const ir = await pumlToIr(SRC);
+    const y = middles(await renderSvg(ir));
+    const rowOf = (ids: string[]) => new Set(ids.map((id) => y.get(id)));
+    const chain = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge").map((n) => n.id);
+    expect(chain).toHaveLength(3);
+    expect(rowOf(chain).size).toBe(1);
+    const actions = ["Parar", "Frenar", "Seguir", "Esperar"].map((l) => ir.nodes.find((n) => n.label === l)!.id);
+    expect(rowOf(actions).size).toBe(1);
+  });
+
+  it("draws the edge from one elseif decision to the next straight across, left to right", async () => {
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const [a, b] = ir.nodes.filter((n) => n.beside).map((n) => [n.beside!, n.id]);
+    for (const [from, to] of [a, b]) {
+      const d = svg.match(new RegExp(`data-from="${from}" data-to="${to}"><path class="pr-edge-hit" d="([^"]*)"`))![1];
+      const pts = [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      expect(new Set(pts.map((p) => p[1])).size).toBe(1);
+      expect(pts.at(-1)![0]).toBeGreaterThan(pts[0][0]);
+    }
+  });
+
+  it("accepts the beside hint in a document given as render-IR, and keeps a chain inside a container drawable", async () => {
+    const doc = {
+      ir: 1,
+      nodes: [
+        { id: "a", kind: "decision", label: "a?" },
+        { id: "b", kind: "decision", label: "b?", beside: "a" },
+        { id: "lane", kind: "container", label: "lane", classifier: "partition" },
+        { id: "c", kind: "decision", label: "c?", parent: "lane" },
+        { id: "d", kind: "decision", label: "d?", parent: "lane", beside: "c" },
+      ],
+      edges: [
+        { from: "a", to: "b", kind: "flow" },
+        { from: "b", to: "c", kind: "flow" },
+        { from: "c", to: "d", kind: "flow" },
+      ],
+    };
+    const svg = await renderSvg(validateIr(doc));
+    for (const id of ["a", "b", "c", "d"]) expect(svg).toContain(`data-id="${id}"`);
+    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(3);
   });
 });

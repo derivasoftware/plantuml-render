@@ -61,6 +61,11 @@ export interface IrNode extends IrLinks {
    * when both share a container. Never drawn; a consumer may ignore it
    * (PUML-135). */
   under?: string;
+  /** Layout hint: lay this node out in the row of the node with this id,
+   * after it, when both share a container; a flow edge between the two is
+   * drawn straight across. Never drawn itself; a consumer may ignore it
+   * (PUML-131). */
+  beside?: string;
   label: string;
   classifier?: string;
   stereotype?: string;

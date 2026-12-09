@@ -146,7 +146,8 @@ export function activityToIr(root: Node): RenderIr {
         for (const c of node.namedChildren) {
           if (c.type === "elseif_clause") {
             open = [{ from: previous }];
-            const d = add("decision", paren(c.childForFieldName("condition")?.text));
+            // PlantUML draws an elseif chain on one row (PUML-131).
+            const d = add("decision", paren(c.childForFieldName("condition")?.text), { beside: previous });
             open = [{ from: d, label: fieldLabel(c) }];
             for (const s of statementsOf(c)) visit(s);
             ends.push(...open);
