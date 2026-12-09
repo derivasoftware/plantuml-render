@@ -819,6 +819,10 @@ describe("pageOf", () => {
     });
   });
 
+  it("keeps a blank line inside a block, as PlantUML draws it, and drops the ones at its ends", () => {
+    expect(pageOf(uml("title", "", "First", "", "Third", "", "end title"))).toEqual({ title: { lines: ["First", "", "Third"] } });
+  });
+
   it("is undefined for a diagram without any, and ignores an empty title", () => {
     expect(pageOf(uml())).toBeUndefined();
     expect(pageOf(uml("title"))).toBeUndefined();
@@ -832,5 +836,11 @@ describe("treeToIr page", () => {
       expect(ir.page, body).toEqual({ title: { lines: ["T"] } });
     }
     expect(treeToIr(parse("@startuml\nclass A\n@enduml\n")).page).toBeUndefined();
+  });
+
+  it("keeps the page on a diagram drawn as a notice that its relations name nothing declared", () => {
+    const ir = treeToIr(parse("@startuml\ntitle T\nA --> B\n@enduml\n"));
+    expect(ir.notice ?? "").toMatch(/Nothing drawn/);
+    expect(ir.page).toEqual({ title: { lines: ["T"] } });
   });
 });

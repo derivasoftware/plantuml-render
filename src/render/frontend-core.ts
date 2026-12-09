@@ -291,7 +291,11 @@ export function pageOf(root: CstNode): IrPage | undefined {
   if (!diagram) return undefined;
   const page: IrPage = {};
   const put = (kind: string, align: string | undefined, lines: string[]) => {
-    const kept = lines.flatMap((l) => l.split("\\n")).map((l) => l.trim()).filter(Boolean);
+    // a blank line inside a block stays, as PlantUML draws it; only blank
+    // lines at its ends go (review of !73)
+    const kept = lines.flatMap((l) => l.split("\\n")).map((l) => l.trim());
+    while (kept.length && !kept[0]) kept.shift();
+    while (kept.length && !kept.at(-1)) kept.pop();
     if (!kept.length) return;
     const line: IrPageLine = { lines: kept };
     if (align) line.align = align.toLowerCase() as IrPageLine["align"];
@@ -506,7 +510,7 @@ export function treeToIr(root: CstNode): RenderIr {
   if (nodes.length === 0 && edges.length > 0) {
     const n = edges.length;
     const notice = `Nothing drawn: ${n} relation${n === 1 ? "" : "s"} reference entities that are not declared in this diagram.`;
-    return { ir: 1, title, nodes, edges, notice };
+    return paged({ ir: 1, title, nodes, edges, notice });
   }
   return paged({ ir: 1, title, nodes, edges });
 }
