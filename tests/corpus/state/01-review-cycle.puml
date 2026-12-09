@@ -1,0 +1,7 @@
+@startuml
+[*] --> Abierta
+Abierta --> EnRevision : enviar
+EnRevision --> Abierta : cambios
+EnRevision --> Cerrada : aprobar
+Cerrada --> [*]
+@enduml

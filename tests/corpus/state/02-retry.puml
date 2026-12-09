@@ -1,0 +1,8 @@
+@startuml
+[*] --> Inactivo
+Inactivo --> Ejecutando : lanzar
+Ejecutando --> Fallido : error
+Fallido --> Inactivo : reintentar
+Ejecutando --> Hecho : terminar
+Hecho --> [*]
+@enduml

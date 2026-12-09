@@ -7,15 +7,27 @@ import { renderSvg } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { tops } from "./svg-geometry.js";
 
-const CORPUS = join(import.meta.dirname, "..", "corpus", "activity");
-const files = readdirSync(CORPUS).filter((f) => f.endsWith(".puml")).sort();
-const source = (name: string) => readFileSync(join(CORPUS, name), "utf8");
+/** The flow corpora: activity diagrams, and state diagrams, which share
+ * the flow layout (and its cycle breaking, PUML-128). A file is named by
+ * its corpus and its name, e.g. `state/01-review-cycle.puml`. */
+const ROOT = join(import.meta.dirname, "..", "corpus");
+const CORPORA = ["activity", "state"];
+const files = CORPORA.flatMap((c) =>
+  readdirSync(join(ROOT, c))
+    .filter((f) => f.endsWith(".puml"))
+    .sort()
+    .map((f) => `${c}/${f}`),
+);
+const source = (name: string) => readFileSync(join(ROOT, name), "utf8");
 
 describe("activity corpus", () => {
   it("holds a PlantUML reference beside every diagram", () => {
-    const refs = new Set(readdirSync(join(CORPUS, "plantuml")));
-    expect(files.length).toBeGreaterThanOrEqual(21);
-    for (const f of files) expect(refs, f).toContain(f.replace(/\.puml$/, ".png"));
+    expect(files.filter((f) => f.startsWith("activity/")).length).toBeGreaterThanOrEqual(21);
+    expect(files.filter((f) => f.startsWith("state/")).length).toBeGreaterThanOrEqual(3);
+    for (const f of files) {
+      const [corpus, name] = f.split("/");
+      expect(readdirSync(join(ROOT, corpus, "plantuml")), f).toContain(name.replace(/\.puml$/, ".png"));
+    }
   });
 
   it("draws every diagram of the corpus the same way twice", async () => {

@@ -1,0 +1,13 @@
+@startuml
+[*] --> Borrador
+state Revision {
+[*] --> Leyendo
+Leyendo --> Comentando : nota
+Comentando --> Leyendo : seguir
+Comentando --> [*] : terminar
+}
+Borrador --> Revision : enviar
+Revision --> Borrador : cambios
+Revision --> Publicado : aprobar
+Publicado --> [*]
+@enduml
