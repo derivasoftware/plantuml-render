@@ -29,3 +29,13 @@ below the drawing and the footer centred under the caption. The drawing
 widens for a line longer than itself. The bundled frontend fills it from
 `title`, `header`, `footer` and `caption` in every diagram kind. A document
 without `page` draws exactly as before (contract v1, additive; 0.27.0).
+The root `title` is not the same thing: it is the diagram's name (the one
+after `@startuml`), the SVG's `<title>` and never drawn; `page.title` is
+the title drawn above the diagram.
+
+`under` (optional, on a node) is a layout hint, not a drawing: the node is
+laid out on the axis of the node it names, when both share a container.
+The bundled frontend sets it on what follows an if whose other branches
+stop, so the flow comes back under the decision as in PlantUML. It is
+never drawn, a consumer may ignore it, and a document without it lays out
+as before (contract v1, additive; 0.28.0).

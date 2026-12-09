@@ -58,6 +58,10 @@ every condition is a `<g class="pr-branch">` pill with `data-rows` (the
 rows it governs). That is enough to fold a frame to its tab, focus one
 branch of an `alt` (dim the others) or show a single scenario by hiding
 rows and shifting what follows up, without laying the diagram out again.
+Every one of these is in the SVG's user units, the coordinates of its
+`viewBox`, not pixels from its top edge: when a title or a header is drawn
+above the diagram the `viewBox` starts above 0, so a host that measures
+from the top adds the `viewBox`'s minimum y back.
 
 ## Links without JavaScript
 

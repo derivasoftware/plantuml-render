@@ -287,6 +287,7 @@ const LAYOUT_OPTIONS: Record<string, string> = {
 const FLOW_OPTIONS = {
   "elk.layered.spacing.nodeNodeBetweenLayers": "36",
   "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+  "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
 };
 
 const UPWARD = new Set(["inheritance", "realization"]);
@@ -555,6 +556,28 @@ export function toElk(ir: RenderIr): ElkGraph {
     for (const c of children) if (c.kind === "container") place(c.id, elkNodes.get(c.id)!);
   };
   place("root", root);
+  // Layout hints (PUML-135): a node `under` another returns to that node's
+  // axis. An invisible edge between the two, kept straight, pulls it there;
+  // it is laid out with the rest and never drawn. Only between two nodes
+  // laid out in the same host: across hosts it has nothing to straighten.
+  const hostOf = new Map<string, ElkNode>();
+  const indexHosts = (host: ElkNode) => {
+    for (const c of host.children ?? []) {
+      hostOf.set(c.id, host);
+      indexHosts(c);
+    }
+  };
+  indexHosts(root);
+  ir.nodes.forEach((n, k) => {
+    const host = n.under ? hostOf.get(n.id) : undefined;
+    if (!host || hostOf.get(n.under!) !== host) return;
+    host.edges!.push({
+      id: `h${k}`,
+      sources: [n.under!],
+      targets: [n.id],
+      layoutOptions: { "elk.layered.priority.straightness": "100", "elk.layered.priority.direction": "100" },
+    } as ElkExtendedEdge);
+  });
   // A port is part of its owner's boundary, so an edge between a port and
   // something inside that owner is reported in the owner's coordinates,
   // whichever edge list it ended up in. The frame has to say the same.
@@ -635,6 +658,7 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
   };
   collect(laid);
   for (const edge of laidEdges) {
+    if (!edge.id.startsWith("e")) continue; // a layout hint, never drawn
     const index = Number(edge.id.slice(1));
     const original = ir.edges[index];
     const section = edge.sections?.[0];
