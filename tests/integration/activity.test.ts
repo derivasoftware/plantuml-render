@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderSvg } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
+import { tops } from "./svg-geometry.js";
 
 const kinds = (ir: RenderIr) => ir.nodes.map((n) => n.kind);
 const flows = (ir: RenderIr) =>
@@ -152,5 +153,37 @@ describe("swimlane layout", () => {
     expect(one.x + one.w / 2).toBe(two.x + two.w / 2);
     expect(two.y).toBeGreaterThan(one.y);
     expect(svg).toContain('class="pr-edge pr-edge-flow"');
+  });
+});
+
+describe("activity loops (PUML-128)", () => {
+  const top = async (src: string) => tops(await renderSvg(await pumlToIr(src)));
+
+  it("draws a while right-way up, start then decision then body", async () => {
+    const y = await top("@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile (no)\n:done;\nstop\n@enduml\n");
+    expect(y.get("start-1")!).toBeLessThan(y.get("decision-1")!);
+    expect(y.get("decision-1")!).toBeLessThan(y.get("action-1")!);
+  });
+
+  it("draws a repeat with backward right-way up, start then body then decision", async () => {
+    const y = await top(
+      "@startuml\nstart\nrepeat :ask;\n  :check;\nbackward :warn;\nrepeat while (bad?) is (yes) not (no)\n:save;\nstop\n@enduml\n",
+    );
+    expect(y.get("start-1")!).toBeLessThan(y.get("action-1")!);
+    expect(y.get("action-1")!).toBeLessThan(y.get("action-2")!);
+    expect(y.get("action-2")!).toBeLessThan(y.get("decision-1")!);
+  });
+
+  it("labels a loop's way back with its 'is' label once, and its exit only with 'not'", async () => {
+    const labelled = (ir: RenderIr, label: string) => ir.edges.filter((e) => e.label === label).length;
+    const repeat = await pumlToIr("@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes)\n:next;\nstop\n@enduml\n");
+    expect(labelled(repeat, "yes")).toBe(1);
+    expect(flows(repeat)).toContain("decision-1>action-2");
+    const both = await pumlToIr("@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes) not (no)\n:next;\nstop\n@enduml\n");
+    expect(labelled(both, "yes")).toBe(1);
+    expect(flows(both)).toContain("decision-1>action-2:no");
+    const loop = await pumlToIr("@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile\n:next;\nstop\n@enduml\n");
+    expect(labelled(loop, "yes")).toBe(1);
+    expect(flows(loop)).toContain("decision-1>action-2");
   });
 });

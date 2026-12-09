@@ -1,0 +1,13 @@
+@startuml
+start
+:Preparar;
+fork
+  :Publicar MR;
+fork again
+  :Mover tarjeta;
+fork again
+  :Avisar;
+end fork
+:Informar;
+stop
+@enduml

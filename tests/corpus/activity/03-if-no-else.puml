@@ -1,0 +1,9 @@
+@startuml
+start
+:Leer;
+if (¿Hay cambios?) then (sí)
+  :Guardar;
+endif
+:Informar;
+stop
+@enduml

@@ -1,0 +1,12 @@
+@startuml
+title if / else, both branches continue
+start
+:Leer;
+if (¿Válido?) then (sí)
+  :Guardar;
+else (no)
+  :Corregir;
+endif
+:Informar;
+stop
+@enduml

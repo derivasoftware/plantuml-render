@@ -279,6 +279,16 @@ const LAYOUT_OPTIONS: Record<string, string> = {
   "elk.layered.edgeLabels.sideSelection": "SMART_DOWN",
 };
 
+/** Flow diagrams (activity, state): the frontends emit nodes in source
+ * order, so an edge into an earlier node is the loop's way back. Breaking
+ * cycles by model order reverses exactly that edge; ELK's default greedy
+ * pass can pick another one and draw a while or a repeat upside down, the
+ * start mid-page and the body above its decision (PUML-128). */
+const FLOW_OPTIONS = {
+  "elk.layered.spacing.nodeNodeBetweenLayers": "36",
+  "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+};
+
 const UPWARD = new Set(["inheritance", "realization"]);
 const DIAMOND = new Set(["composition", "aggregation"]);
 const PACK_SUFFIX = "\u0000pack"; // never a real IR id
@@ -474,7 +484,7 @@ export function toElk(ir: RenderIr): ElkGraph {
   const sides = ir.nodes.filter((n) => n.kind === "port").map((n) => sideOf(n));
   const acrossSides = sides.filter((s) => s === "west" || s === "east").length;
   const blockFlow = acrossSides > sides.length - acrossSides;
-  const root: ElkNode = { id: "root", layoutOptions: { ...LAYOUT_OPTIONS, ...(blockFlow ? { "elk.direction": "RIGHT", "elk.layered.wrapping.strategy": "SINGLE_EDGE", "elk.layered.wrapping.correctionFactor": "1.0" } : {}), ...(ir.edges.some((e) => e.kind === "flow") ? { "elk.layered.spacing.nodeNodeBetweenLayers": "36" } : {}) }, children: [], edges: [] };
+  const root: ElkNode = { id: "root", layoutOptions: { ...LAYOUT_OPTIONS, ...(blockFlow ? { "elk.direction": "RIGHT", "elk.layered.wrapping.strategy": "SINGLE_EDGE", "elk.layered.wrapping.correctionFactor": "1.0" } : {}), ...(ir.edges.some((e) => e.kind === "flow") ? FLOW_OPTIONS : {}) }, children: [], edges: [] };
 
   const place = (level: string, host: ElkNode) => {
     const children = kids.get(level) ?? [];
@@ -670,7 +680,7 @@ export async function layoutLanes(ir: RenderIr): Promise<{ placed: Placed[]; rou
   const leafIds = new Set(leaves.map((n) => n.id));
   const root: ElkNode = {
     id: "root",
-    layoutOptions: { ...LAYOUT_OPTIONS, "elk.layered.spacing.nodeNodeBetweenLayers": "36" },
+    layoutOptions: { ...LAYOUT_OPTIONS, ...FLOW_OPTIONS },
     children: leaves.map((n) => ({ id: n.id, ...nodeSize(n) })).map((c) => ({ id: c.id, width: c.w, height: c.h })),
     edges: ir.edges
       .map((e, i) => ({ id: `e${i}`, sources: [e.from], targets: [e.to] }))

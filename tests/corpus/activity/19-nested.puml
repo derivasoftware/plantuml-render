@@ -1,0 +1,17 @@
+@startuml
+start
+fork
+  while (¿Más?) is (sí)
+    if (¿A?) then (sí)
+      :Hacer A;
+    else (no)
+      :Hacer B;
+    endif
+  endwhile (no)
+fork again
+  repeat
+    :Intentar;
+  repeat while (¿Fallo?) is (sí) not (no)
+end fork
+stop
+@enduml

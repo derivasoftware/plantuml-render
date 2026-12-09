@@ -1,0 +1,9 @@
+@startuml
+title Proceso con título
+header cabecera
+footer pie
+caption leyenda
+start
+:Paso;
+stop
+@enduml

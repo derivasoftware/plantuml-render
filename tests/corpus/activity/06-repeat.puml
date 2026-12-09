@@ -1,0 +1,10 @@
+@startuml
+start
+:Preparar;
+repeat
+  :Generar cuerpo;
+  :Comparar;
+repeat while (¿Cambió?) is (sí) not (no)
+:Publicar;
+stop
+@enduml

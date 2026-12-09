@@ -1,0 +1,12 @@
+@startuml
+start
+:Leer la rama;
+if (¿Tiene work item?) then (sí)
+  :Cargar el work item;
+else (no)
+  :Error;
+  stop
+endif
+:Seguir;
+stop
+@enduml

@@ -1,0 +1,24 @@
+@startuml
+title Abrir un MR
+start
+:Leer la rama;
+if (¿Tiene work item?) then (sí)
+  :Cargar el work item;
+else (no)
+  :Error: rama sin tarea;
+  stop
+endif
+repeat
+  :Generar cuerpo con folio;
+repeat while (¿Cambió?) is (sí)
+fork
+  :Publicar MR;
+fork again
+  :Mover tarjeta a In Review;
+end fork
+while (¿Quedan comentarios?) is (sí)
+  :Reescribir comentario;
+endwhile (no)
+:Informar;
+stop
+@enduml

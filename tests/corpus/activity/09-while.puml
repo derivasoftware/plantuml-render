@@ -1,0 +1,8 @@
+@startuml
+start
+while (¿Quedan comentarios?) is (sí)
+  :Reescribir comentario;
+endwhile (no)
+:Informar;
+stop
+@enduml

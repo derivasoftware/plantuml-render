@@ -1,0 +1,17 @@
+@startuml
+start
+:Comprobar;
+if (¿Error grave?) then (sí)
+  :Registrar;
+  kill
+else (no)
+  :Seguir;
+endif
+fork
+  :Lanzar en segundo plano;
+  detach
+fork again
+  :Esperar;
+end fork
+stop
+@enduml

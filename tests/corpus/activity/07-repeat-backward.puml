@@ -1,0 +1,9 @@
+@startuml
+start
+repeat :Pedir dato;
+  :Validar;
+  backward :Avisar del error;
+repeat while (¿Inválido?) is (sí) not (no)
+:Guardar;
+stop
+@enduml
