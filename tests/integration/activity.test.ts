@@ -16,7 +16,7 @@ describe("activity frontend", () => {
     const ir = await pumlToIr(
       "@startuml\nstart\n:a;\nif (x?) then (yes)\n  :b;\nelseif (y?) then (maybe)\n  :c;\nelse (no)\n  :d;\nendif\n:e;\nstop\n@enduml\n",
     );
-    expect(kinds(ir)).toEqual(["start", "action", "decision", "action", "decision", "action", "action", "action", "end"]);
+    expect(kinds(ir)).toEqual(["start", "action", "decision", "action", "decision", "action", "action", "decision", "action", "end"]);
     expect(flows(ir)).toEqual([
       "start-1>action-1",
       "action-1>decision-1",
@@ -24,9 +24,10 @@ describe("activity frontend", () => {
       "decision-1>decision-2",
       "decision-2>action-3:maybe",
       "decision-2>action-4:no",
-      "action-2>action-5",
-      "action-3>action-5",
-      "action-4>action-5",
+      "action-2>merge-1",
+      "action-3>merge-1",
+      "action-4>merge-1",
+      "merge-1>action-5",
       "action-5>stop-1",
     ]);
     expect(ir.nodes.find((n) => n.id === "decision-1")!.label).toBe("x?");
@@ -40,8 +41,9 @@ describe("activity frontend", () => {
       expect.arrayContaining([
         "decision-1>action-1:yes",
         "decision-2>decision-1",
-        "decision-1>action-2:no",
-        "decision-2>action-2:yes",
+        "decision-1>merge-1:no",
+        "decision-2>merge-1:yes",
+        "merge-1>action-2",
         "action-3>decision-3",
         "decision-3>action-4:yes",
         "action-4>action-2",
@@ -62,16 +64,17 @@ describe("activity frontend", () => {
         "action-1>join-1",
         "action-2>join-1",
         "join-1>fork-2",
-        "action-3>action-5",
-        "action-4>action-5",
-        "action-3>action-6",
-        "action-4>action-6",
+        "action-3>merge-1",
+        "action-4>merge-1",
+        "merge-1>action-5",
+        "merge-1>action-6",
         "action-5>decision-1",
         "action-6>decision-1",
         "decision-1>action-7:1",
         "decision-1>action-8:2",
-        "action-7>stop-1",
-        "action-8>stop-1",
+        "action-7>merge-2",
+        "action-8>merge-2",
+        "merge-2>stop-1",
       ]),
     );
   });
@@ -185,5 +188,42 @@ describe("activity loops (PUML-128)", () => {
     const loop = await pumlToIr("@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile\n:next;\nstop\n@enduml\n");
     expect(labelled(loop, "yes")).toBe(1);
     expect(flows(loop)).toContain("decision-1>action-2");
+  });
+});
+
+describe("activity merges (PUML-129)", () => {
+  const into = (ir: RenderIr, id: string) => ir.edges.filter((e) => e.kind === "flow" && e.to === id).map((e) => e.from);
+  const byLabel = (ir: RenderIr, label: string) => ir.nodes.find((n) => n.label === label)!.id;
+
+  it("rejoins the branches of an if, a switch and an end merge at one merge diamond each", async () => {
+    const ir = await pumlToIr(
+      "@startuml\nstart\nif (a?) then (yes)\n  :b;\nelse (no)\n  :c;\nendif\n:d;\nswitch (e?)\ncase (1)\n  :f;\ncase (2)\n  :g;\nendswitch\n:h;\nfork\n  :i;\nfork again\n  :j;\nend merge\n:k;\nstop\n@enduml\n",
+    );
+    const merges = ir.nodes.filter((n) => n.classifier === "merge");
+    expect(merges.map((n) => [n.kind, n.label])).toEqual([["decision", ""], ["decision", ""], ["decision", ""]]);
+    for (const [after, branches] of [["d", ["b", "c"]], ["h", ["f", "g"]], ["k", ["i", "j"]]] as const) {
+      const [merge] = into(ir, byLabel(ir, after));
+      expect(ir.nodes.find((n) => n.id === merge)!.classifier, after).toBe("merge");
+      expect(into(ir, merge).sort(), after).toEqual(branches.map((b) => byLabel(ir, b)).sort());
+    }
+  });
+
+  it("enters a repeat's way back at its own diamond, never at the node before the loop", async () => {
+    const ir = await pumlToIr(
+      "@startuml\nstart\nfork\n  :a;\nfork again\n  :b;\nend fork\nrepeat\n  :body;\nrepeat while (again?) is (yes)\nstop\n@enduml\n",
+    );
+    const entry = ir.nodes.find((n) => n.classifier === "merge")!;
+    expect(into(ir, entry.id).sort()).toEqual([byLabel(ir, "again?"), "join-1"].sort());
+    expect(into(ir, "join-1")).not.toContain(byLabel(ir, "again?"));
+    expect(into(ir, byLabel(ir, "body"))).toEqual([entry.id]);
+  });
+
+  it("meets a break and the loop's exit at a merge before what follows the loop", async () => {
+    const ir = await pumlToIr(
+      "@startuml\nstart\nrepeat\n  :read;\n  if (eof?) then (yes)\n    break\n  endif\n  :work;\nrepeat while (more?) is (yes) not (no)\n:close;\nstop\n@enduml\n",
+    );
+    const [merge] = into(ir, byLabel(ir, "close"));
+    expect(ir.nodes.find((n) => n.id === merge)!.classifier).toBe("merge");
+    expect(into(ir, merge).sort()).toEqual([byLabel(ir, "eof?"), byLabel(ir, "more?")].sort());
   });
 });

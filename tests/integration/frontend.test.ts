@@ -74,8 +74,8 @@ describe("diagram kinds that are not drawn", () => {
     const activity = await pumlToIr(ACTIVITY);
     expect(activity.notice).toBeUndefined();
     expect(activity.title).toBe("demo2");
-    expect(activity.nodes.map((n) => n.kind)).toEqual(["start", "action", "decision", "action", "action", "end"]);
-    expect(activity.edges.filter((e) => e.kind === "flow").map((e) => e.label ?? "")).toEqual(["", "", "yes", "no", "", ""]);
+    expect(activity.nodes.map((n) => n.kind)).toEqual(["start", "action", "decision", "action", "action", "decision", "end"]);
+    expect(activity.edges.filter((e) => e.kind === "flow").map((e) => e.label ?? "")).toEqual(["", "", "yes", "no", "", "", ""]);
   });
 
   it("draws a state diagram now, instead of refusing it", async () => {
