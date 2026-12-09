@@ -1,4 +1,5 @@
 // @covers render.shared.esc, render.shared.idPrefix, render.shared.linked, render.shared.memberMarkup, render.shared.noticeMarkup
+// @covers render.shared.pageMarkup
 // @covers render.shared.refAttrs, render.shared.splitParams, render.shared.svgRoot, render.shared.tokenStyle, render.shared.tooltip
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,7 @@ import {
   linked,
   memberMarkup,
   noticeMarkup,
+  pageMarkup,
   refAttrs,
   splitParams,
   svgRoot,
@@ -255,5 +257,49 @@ describe("noticeMarkup", () => {
 
   it("escapes the text", () => {
     expect(noticeMarkup("<&>", 0, 0).markup).toContain(">&lt;&amp;&gt;</text>");
+  });
+});
+
+describe("pageMarkup", () => {
+  const box = { minX: 0, minY: 0, width: 400, height: 200 };
+  const ys = (markup: string, cls: string) =>
+    [...markup.matchAll(new RegExp(`class="pr-page-${cls}" x="(-?[\\d.]+)" y="(-?[\\d.]+)" text-anchor="(\\w+)"`, "g"))].map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+      anchor: m[3],
+    }));
+
+  it("leaves the box alone and draws nothing without a page", () => {
+    expect(pageMarkup(undefined, box)).toEqual({ markup: "", box });
+  });
+
+  it("puts header then title above the content and caption then footer below it", () => {
+    const { markup, box: out } = pageMarkup(
+      { title: { lines: ["T"] }, header: { lines: ["H"] }, caption: { lines: ["C"] }, footer: { lines: ["F"] } },
+      box,
+    );
+    const [h] = ys(markup, "header");
+    const [t] = ys(markup, "title");
+    const [c] = ys(markup, "caption");
+    const [f] = ys(markup, "footer");
+    expect(h.y).toBeLessThan(t.y);
+    expect(t.y).toBeLessThan(box.minY);
+    expect(c.y).toBeGreaterThan(box.minY + box.height);
+    expect(f.y).toBeGreaterThan(c.y);
+    expect([h.anchor, t.anchor, c.anchor, f.anchor]).toEqual(["end", "middle", "middle", "middle"]);
+    expect(t.x).toBe(200);
+    expect(out.minY).toBeLessThanOrEqual(h.y - 10);
+    expect(out.minY + out.height).toBeGreaterThanOrEqual(f.y);
+  });
+
+  it("places a header or footer left or right when told, and widens the box for a long line", () => {
+    const { markup, box: out } = pageMarkup({ header: { lines: ["l"], align: "left" }, title: { lines: ["x".repeat(60)] } }, box);
+    expect(ys(markup, "header")[0]).toMatchObject({ anchor: "start", x: out.minX + 10 });
+    expect(out.width).toBeGreaterThan(box.width);
+    expect(out.minX + out.width / 2).toBe(box.minX + box.width / 2);
+  });
+
+  it("escapes the text", () => {
+    expect(pageMarkup({ title: { lines: ["a < b"] } }, box).markup).toContain(">a &lt; b<");
   });
 });

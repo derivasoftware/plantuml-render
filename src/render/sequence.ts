@@ -19,7 +19,7 @@
  */
 
 import { type IrEdge, type IrNode, type RenderIr } from "./ir.js";
-import { CHAR_W, LINE_H, PAD, STYLE, esc, idPrefix, linked, noticeMarkup, refAttrs, svgRoot, tokenStyle, tooltip } from "./shared.js";
+import { CHAR_W, LINE_H, PAD, STYLE, esc, idPrefix, linked, noticeMarkup, pageMarkup, refAttrs, svgRoot, tokenStyle, tooltip } from "./shared.js";
 
 const HEAD_H = LINE_H + 2 * PAD;
 const ROW_H = 30;
@@ -344,12 +344,14 @@ export function renderSequenceSvg(ir: RenderIr, tokens?: Record<string, string>)
     width = Math.max(width, MARGIN + block.w + MARGIN);
   }
   const height = end + MARGIN;
+  const page = pageMarkup(ir.page, { minX: 0, minY: 0, width, height });
   return [
-    svgRoot(0, 0, width, height).replace("<svg ", `<svg data-row-tops="${tops.join(",")}" data-bottom="${bottom}" `),
+    svgRoot(page.box.minX, page.box.minY, page.box.width, page.box.height).replace("<svg ", `<svg data-row-tops="${tops.join(",")}" data-bottom="${bottom}" `),
     ir.title ? `<title>${esc(ir.title)}</title>` : "",
     `<style>${STYLE}${SEQ_STYLE}${tokenStyle(tokens)}</style>`,
     `<defs><marker id="${px}arrow" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path class="pr-open" d="M1,1 L11,6 L1,11"/></marker></defs>`,
     parts.join("\n"),
+    page.markup,
     "</svg>",
   ]
     .filter(Boolean)

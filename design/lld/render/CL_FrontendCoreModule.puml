@@ -29,6 +29,9 @@ namespace render.frontend-core {
   class notDrawnNotice <<function>> {
     + notDrawnNotice()
   }
+  class pageOf <<function>> {
+    + pageOf()
+  }
   class portDirection <<function>> {
     + portDirection()
   }

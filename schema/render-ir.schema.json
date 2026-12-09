@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/derivasoftware/plantuml-render/schema/render-ir.schema.json",
  "title": "render-IR",
- "description": "Origin-neutral diagram intermediate representation consumed by the plantuml-render engine. Versioned under semver alongside the engine: removing or renaming a field is a breaking change; new drawing capabilities are minor. Emitters (the bundled PlantUML frontend, any external producer) validate against this schema in their own CI. Links: href, title and refs are optional on nodes and edges (contract v1, additive). A root notice is optional (contract v1, additive). Activity diagrams add the node kinds action, decision, start, end and bar and the edge kind flow; swimlanes and partitions are containers with classifier swimlane / partition (contract v1, additive). Nodes may carry sectionKinds, naming what each sections compartment holds (contract v1, additive). A port is a node of kind port whose parent is the block it belongs to; it is drawn on that block's boundary and edges address it by id (contract v1, additive).",
+ "description": "Origin-neutral diagram intermediate representation consumed by the plantuml-render engine. Versioned under semver alongside the engine: removing or renaming a field is a breaking change; new drawing capabilities are minor. Emitters (the bundled PlantUML frontend, any external producer) validate against this schema in their own CI. Links: href, title and refs are optional on nodes and edges (contract v1, additive). A root notice is optional (contract v1, additive). Activity diagrams add the node kinds action, decision, start, end and bar and the edge kind flow; swimlanes and partitions are containers with classifier swimlane / partition (contract v1, additive). Nodes may carry sectionKinds, naming what each sections compartment holds (contract v1, additive). A port is a node of kind port whose parent is the block it belongs to; it is drawn on that block's boundary and edges address it by id (contract v1, additive). A root page (title, header, footer, caption) is optional; it is drawn around the content (contract v1, additive).",
  "type": "object",
  "required": [
   "ir",
@@ -22,6 +22,25 @@
    "type": "string",
    "minLength": 1,
    "description": "A producer's message drawn inside the SVG, e.g. which diagram kind is not drawn and why (contract v1, additive)."
+  },
+  "page": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Page furniture drawn around the diagram, as PlantUML places it: header above at the right, title centred above, caption centred below, footer centred under it; each may say left, center or right (contract v1, additive).",
+   "properties": {
+    "title": {
+     "$ref": "#/$defs/pageLine"
+    },
+    "header": {
+     "$ref": "#/$defs/pageLine"
+    },
+    "footer": {
+     "$ref": "#/$defs/pageLine"
+    },
+    "caption": {
+     "$ref": "#/$defs/pageLine"
+    }
+   }
   },
   "nodes": {
    "type": "array",
@@ -284,6 +303,29 @@
      "kind",
      "order"
     ]
+   }
+  },
+  "pageLine": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "lines"
+   ],
+   "properties": {
+    "lines": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string"
+     }
+    },
+    "align": {
+     "enum": [
+      "left",
+      "center",
+      "right"
+     ]
+    }
    }
   }
  }

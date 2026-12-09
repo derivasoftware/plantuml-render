@@ -6,6 +6,8 @@
  * dark values under `prefers-color-scheme: dark` and `[data-theme="dark"]`,
  * and nothing targets the host document (REQ-00012-1). */
 
+import type { IrPage } from "./ir.js";
+
 export const CHAR_W = 8;
 export const LINE_H = 18;
 export const PAD = 10;
@@ -83,6 +85,9 @@ export const STYLE = `
   .pr-diagram marker .pr-solid { fill: var(--pr-edge); stroke: var(--pr-edge); }
   .pr-diagram .pr-notice rect { fill: var(--pr-container-fill); stroke: var(--pr-muted); stroke-dasharray: 5 3; }
   .pr-diagram .pr-notice text { fill: var(--pr-muted); font-style: italic; }
+  .pr-diagram .pr-page-title { fill: var(--pr-text); font-size: 20px; font-weight: 600; }
+  .pr-diagram .pr-page-caption { fill: var(--pr-text); }
+  .pr-diagram .pr-page-header, .pr-diagram .pr-page-footer { fill: var(--pr-muted); font-size: 11px; }
   .pr-diagram .pr-edge { stroke: var(--pr-edge); stroke-width: var(--pr-edge-width); fill: none; pointer-events: none; }
   .pr-diagram .pr-edge-hit { stroke: transparent; stroke-width: var(--pr-edge-hit, 12); fill: none; pointer-events: stroke; }
   .pr-diagram.pr-focusing .pr-box > rect, .pr-diagram.pr-focusing .pr-action > rect,
@@ -243,4 +248,68 @@ export function noticeMarkup(text: string, x: number, y: number): { markup: stri
     lines.map((l, i) => `<text x="${x + PAD}" y="${y + PAD + 4 + i * LINE_H}">${esc(l)}</text>`).join("") +
     "</g>";
   return { markup, w, h };
+}
+
+/** The content's frame in user units, as the SVG root's viewBox. */
+export interface PageBox {
+  minX: number;
+  minY: number;
+  width: number;
+  height: number;
+}
+
+/** Size per kind of furniture: the title reads larger, header and footer
+ * smaller and muted, the caption at body size. */
+const PAGE_METRICS = {
+  header: { charW: CHAR_W * 0.7, lineH: 14 },
+  title: { charW: CHAR_W * 1.5, lineH: 26 },
+  caption: { charW: CHAR_W, lineH: LINE_H },
+  footer: { charW: CHAR_W * 0.7, lineH: 14 },
+} as const;
+
+/** Title, header, footer and caption around a drawn content box, where
+ * PlantUML puts them: header (right unless told) then title (centred)
+ * above, caption (centred) then footer (centred unless told) below. The
+ * box grows to hold them and widens for a line longer than the drawing
+ * (PUML-130). */
+export function pageMarkup(page: IrPage | undefined, box: PageBox): { markup: string; box: PageBox } {
+  if (!page) return { markup: "", box };
+  const kinds = ["header", "title", "caption", "footer"] as const;
+  const defaults = { header: "right", title: "center", caption: "center", footer: "center" } as const;
+  const widest = Math.max(
+    box.width,
+    ...kinds.flatMap((k) => (page[k]?.lines ?? []).map((l) => l.length * PAGE_METRICS[k].charW + 2 * PAD)),
+  );
+  const minX = box.minX - (widest - box.width) / 2;
+  const block = (k: (typeof kinds)[number], top: number): { markup: string; h: number } => {
+    const line = page[k];
+    if (!line) return { markup: "", h: 0 };
+    const align = line.align ?? defaults[k];
+    const x = align === "left" ? minX + PAD : align === "right" ? minX + widest - PAD : minX + widest / 2;
+    const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";
+    const { lineH } = PAGE_METRICS[k];
+    const texts = line.lines
+      .map((l, i) => `<text class="pr-page-${k}" x="${x}" y="${top + (i + 1) * lineH - 4}" text-anchor="${anchor}">${esc(l)}</text>`)
+      .join("");
+    return { markup: texts, h: line.lines.length * lineH + PAD / 2 };
+  };
+  const aboveH = (["header", "title"] as const).reduce((h, k) => h + block(k, 0).h, 0);
+  let y = box.minY - aboveH;
+  const parts: string[] = [];
+  for (const k of ["header", "title"] as const) {
+    const b = block(k, y);
+    parts.push(b.markup);
+    y += b.h;
+  }
+  y = box.minY + box.height;
+  for (const k of ["caption", "footer"] as const) {
+    const b = block(k, y);
+    parts.push(b.markup);
+    y += b.h;
+  }
+  const markup = parts.filter(Boolean).join("");
+  return {
+    markup: markup ? `<g class="pr-page">${markup}</g>` : "",
+    box: { minX, minY: box.minY - aboveH, width: widest, height: y - (box.minY - aboveH) },
+  };
 }

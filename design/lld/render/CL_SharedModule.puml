@@ -34,6 +34,9 @@ namespace render.shared {
   class noticeMarkup <<function>> {
     + noticeMarkup()
   }
+  class pageMarkup <<function>> {
+    + pageMarkup()
+  }
   class splitParams <<function>> {
     + splitParams()
   }

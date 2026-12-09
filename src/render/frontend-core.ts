@@ -9,7 +9,7 @@
 
 import { activityToIr, isActivity } from "./activity.js";
 import { isState, stateToIr } from "./state.js";
-import { type IrEdge, type IrNode, type RenderIr, type SectionKind } from "./ir.js";
+import { type IrEdge, type IrNode, type IrPage, type IrPageLine, type RenderIr, type SectionKind } from "./ir.js";
 
 /** Structural view of a tree-sitter node — satisfied by both the node
  * binding and web-tree-sitter, so one mapping serves CLI and webview. */
@@ -279,12 +279,47 @@ export function hyperlink(text: string): { href?: string; title?: string } {
   return { ...(m[1] ? { href: m[1] } : {}), ...(title ? { title } : {}) };
 }
 
+const PAGE_LINE = /^\s*(?:(left|center|right)\s+)?(title|header|footer|caption)\b\s*(.*)$/i;
+const PAGE_END = /^\s*end\s*(title|header|footer|caption)\s*$/i;
+
+/** Title, header, footer and caption of a diagram, any kind: the grammar
+ * keeps them as raw lines (a one-liner) or a raw block (`title` … `end
+ * title`). A literal `\n` breaks a line, as in PlantUML; a later one of
+ * the same kind replaces an earlier one (PUML-130). */
+export function pageOf(root: CstNode): IrPage | undefined {
+  const diagram = root.type === "diagram" ? root : root.namedChildren.find((c) => c.type === "diagram");
+  if (!diagram) return undefined;
+  const page: IrPage = {};
+  const put = (kind: string, align: string | undefined, lines: string[]) => {
+    const kept = lines.flatMap((l) => l.split("\\n")).map((l) => l.trim()).filter(Boolean);
+    if (!kept.length) return;
+    const line: IrPageLine = { lines: kept };
+    if (align) line.align = align.toLowerCase() as IrPageLine["align"];
+    page[kind.toLowerCase() as keyof IrPage] = line;
+  };
+  for (const c of diagram.namedChildren) {
+    if (c.type === "raw_line") {
+      const m = PAGE_LINE.exec(c.text.trimEnd());
+      if (m && m[3].trim()) put(m[2], m[1], [m[3]]);
+    } else if (c.type === "raw_block") {
+      const rows = c.text.trimEnd().split("\n");
+      const m = PAGE_LINE.exec(rows[0]);
+      if (!m || m[3].trim() || !PAGE_END.test(rows.at(-1) ?? "")) continue;
+      put(m[2], m[1], rows.slice(1, -1));
+    }
+  }
+  return Object.keys(page).length ? page : undefined;
+}
+
 export function treeToIr(root: CstNode): RenderIr {
-  if (isActivity(root)) return activityToIr(root);
-  if (isState(root)) return stateToIr(root);
+  // Title, header, footer and caption belong to every kind (PUML-130).
+  const page = pageOf(root);
+  const paged = (ir: RenderIr): RenderIr => (page ? { ...ir, page } : ir);
+  if (isActivity(root)) return paged(activityToIr(root));
+  if (isState(root)) return paged(stateToIr(root));
   const kind = notDrawnKind(root);
-  if (kind) return { ir: 1, title: diagramTitle(root), nodes: [], edges: [], notice: notDrawnNotice(kind) };
-  if (isSequence(root)) return sequenceToIr(root);
+  if (kind) return paged({ ir: 1, title: diagramTitle(root), nodes: [], edges: [], notice: notDrawnNotice(kind) });
+  if (isSequence(root)) return paged(sequenceToIr(root));
   const nodes: IrNode[] = [];
   const edges: IrEdge[] = [];
   const nodeIds = new Set<string>();
@@ -473,7 +508,7 @@ export function treeToIr(root: CstNode): RenderIr {
     const notice = `Nothing drawn: ${n} relation${n === 1 ? "" : "s"} reference entities that are not declared in this diagram.`;
     return { ir: 1, title, nodes, edges, notice };
   }
-  return { ir: 1, title, nodes, edges };
+  return paged({ ir: 1, title, nodes, edges });
 }
 
 /** The stereotype that turns a classifier's members into boundary ports. */

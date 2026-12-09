@@ -1,7 +1,7 @@
 // @covers render.frontend-core.decodeOperator, render.frontend-core.diagramTitle, render.frontend-core.hyperlink
 // @covers render.frontend-core.isSequence, render.frontend-core.memberSections, render.frontend-core.notDrawnKind
 // @covers render.frontend-core.notDrawnNotice, render.frontend-core.portDirection, render.frontend-core.sequenceToIr
-// @covers render.frontend-core.splitPorts, render.frontend-core.treeToIr
+// @covers render.frontend-core.splitPorts, render.frontend-core.treeToIr, render.frontend-core.pageOf
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { load } from "../../src/render/frontend.js";
@@ -14,6 +14,7 @@ import {
   memberSections,
   notDrawnKind,
   notDrawnNotice,
+  pageOf,
   portDirection,
   sequenceToIr,
   splitPorts,
@@ -791,5 +792,45 @@ describe("treeToIr", () => {
       expect(ir.title).toBe("demo");
       expect(ir.notice).toBeUndefined();
     });
+  });
+});
+
+describe("pageOf", () => {
+  const uml = (...lines: string[]) => parse(`@startuml\n${lines.join("\n")}\nclass A\n@enduml\n`);
+
+  it("reads title, header, footer and caption written on one line each", () => {
+    expect(pageOf(uml("title The title", "header the header", "footer the footer", "caption the caption"))).toEqual({
+      title: { lines: ["The title"] },
+      header: { lines: ["the header"] },
+      footer: { lines: ["the footer"] },
+      caption: { lines: ["the caption"] },
+    });
+  });
+
+  it("reads a block closed by its end line, and breaks a line at a literal \\n", () => {
+    expect(pageOf(uml("title", "  First", "  second", "end title"))).toEqual({ title: { lines: ["First", "second"] } });
+    expect(pageOf(uml("title One\\nTwo"))).toEqual({ title: { lines: ["One", "Two"] } });
+  });
+
+  it("keeps where the source places a header or a footer", () => {
+    expect(pageOf(uml("left header l", "right footer r"))).toEqual({
+      header: { lines: ["l"], align: "left" },
+      footer: { lines: ["r"], align: "right" },
+    });
+  });
+
+  it("is undefined for a diagram without any, and ignores an empty title", () => {
+    expect(pageOf(uml())).toBeUndefined();
+    expect(pageOf(uml("title"))).toBeUndefined();
+  });
+});
+
+describe("treeToIr page", () => {
+  it("puts the page on the IR of every kind it projects", () => {
+    for (const body of ["class A", "participant A\nparticipant B\nA -> B : hi", "start\n:a;\nstop", "[*] --> S\nS --> [*]"]) {
+      const ir = treeToIr(parse(`@startuml\ntitle T\n${body}\n@enduml\n`));
+      expect(ir.page, body).toEqual({ title: { lines: ["T"] } });
+    }
+    expect(treeToIr(parse("@startuml\nclass A\n@enduml\n")).page).toBeUndefined();
   });
 });
