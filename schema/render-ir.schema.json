@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/derivasoftware/plantuml-render/schema/render-ir.schema.json",
  "title": "render-IR",
- "description": "Origin-neutral diagram intermediate representation consumed by the plantuml-render engine. Versioned under semver alongside the engine: removing or renaming a field is a breaking change; new drawing capabilities are minor. Emitters (the bundled PlantUML frontend, any external producer) validate against this schema in their own CI. Links: href, title and refs are optional on nodes and edges (contract v1, additive). A root notice is optional (contract v1, additive). Activity diagrams add the node kinds action, decision, start, end and bar and the edge kind flow; swimlanes and partitions are containers with classifier swimlane / partition (contract v1, additive). Nodes may carry sectionKinds, naming what each sections compartment holds (contract v1, additive). A port is a node of kind port whose parent is the block it belongs to; it is drawn on that block's boundary and edges address it by id (contract v1, additive). A root page (title, header, footer, caption) is optional; it is drawn around the content (contract v1, additive).",
+ "description": "Origin-neutral diagram intermediate representation consumed by the plantuml-render engine. Versioned under semver alongside the engine: removing or renaming a field is a breaking change; new drawing capabilities are minor. Emitters (the bundled PlantUML frontend, any external producer) validate against this schema in their own CI. Links: href, title and refs are optional on nodes and edges (contract v1, additive). A root notice is optional (contract v1, additive). Activity diagrams add the node kinds action, decision, start, end and bar and the edge kind flow; swimlanes and partitions are containers with classifier swimlane / partition (contract v1, additive). Nodes may carry sectionKinds, naming what each sections compartment holds (contract v1, additive). A port is a node of kind port whose parent is the block it belongs to; it is drawn on that block's boundary and edges address it by id (contract v1, additive). A root page (title, header, footer, caption) is optional; it is drawn around the content (contract v1, additive). A node may carry under, a layout-only hint naming the node whose axis it returns to; it is never drawn and may be ignored (contract v1, additive).",
  "type": "object",
  "required": [
   "ir",
@@ -84,6 +84,11 @@
       "bar",
       "port"
      ]
+    },
+    "under": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Layout hint: lay this node out on the axis of the node with this id when both share a container, as the flow after an if whose other branches stop returns under its decision. Never drawn; a consumer may ignore it (contract v1, additive)."
     },
     "label": {
      "type": "string"

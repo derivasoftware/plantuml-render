@@ -167,6 +167,15 @@ describe("activityToIr", () => {
     ]);
   });
 
+  it("sends the next node back under the decision when one branch of several survives", () => {
+    const ir = toIr("if (ok?) then (yes)", ":a;", "else (no)", ":b;", "stop", "endif", ":after;");
+    expect(ir.nodes.find((n) => n.label === "after")).toMatchObject({ under: "decision-1" });
+    const both = toIr("if (ok?) then (yes)", ":a;", "else (no)", ":b;", "endif", ":after;");
+    expect(both.nodes.some((n) => n.under)).toBe(false);
+    const onlyThen = toIr("if (ok?) then (yes)", ":a;", "stop", "endif", ":after;");
+    expect(onlyThen.nodes.some((n) => n.under)).toBe(false);
+  });
+
   it("lets the decision fall through when an if has no else", () => {
     const ir = toIr("if (ok?) then (yes)", ":a;", "endif", ":after;");
     expect(ir.edges).toEqual([

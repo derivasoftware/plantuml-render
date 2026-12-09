@@ -1,0 +1,12 @@
+verification:
+  id: VER-00038-1
+  req_id: REQ-00024-1
+  title: Layout tests bring the flow after an if whose other branches stop back under its decision, with a hint that is never drawn
+  description: >
+    After an if whose else branch stops, the next action is laid out nearer the decision's axis than the surviving branch is; the hint (a node's optional under) adds no drawn edge; a render-IR document carrying it validates and draws, also when it names a node in another container (PUML-135).
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::draws the flow after an if whose other branch stops back under the decision
+    - tests/integration/activity.test.ts::never draws the hint, the flow edges are all the edges drawn
+    - tests/integration/activity.test.ts::accepts the hint in a document given as render-IR, and ignores one that names another container
+  status: DRAFT

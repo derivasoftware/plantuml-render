@@ -227,3 +227,43 @@ describe("activity merges (PUML-129)", () => {
     expect(into(ir, merge).sort()).toEqual([byLabel(ir, "eof?"), byLabel(ir, "more?")].sort());
   });
 });
+
+describe("activity flow back to the axis (PUML-135)", () => {
+  const centres = (svg: string) => {
+    const out = new Map<string, number>();
+    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-action"><rect x="(-?[\d.]+)" y="-?[\d.]+" width="([\d.]+)"/g)) out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
+    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-decision[^"]*"><path d="M(-?[\d.]+),/g)) out.set(m[1], Number(m[2]));
+    return out;
+  };
+  const SRC = "@startuml\nstart\n:read;\nif (has item?) then (yes)\n  :load the work item;\nelse (no)\n  :fail;\n  stop\nendif\n:go on;\nstop\n@enduml\n";
+
+  it("draws the flow after an if whose other branch stops back under the decision", async () => {
+    const ir = await pumlToIr(SRC);
+    const x = centres(await renderSvg(ir));
+    const id = (label: string) => ir.nodes.find((n) => n.label === label)!.id;
+    const decision = x.get(id("has item?"))!;
+    expect(Math.abs(x.get(id("go on"))! - decision)).toBeLessThan(Math.abs(x.get(id("load the work item"))! - decision));
+  });
+
+  it("never draws the hint, the flow edges are all the edges drawn", async () => {
+    const ir = await pumlToIr(SRC);
+    expect(ir.nodes.filter((n) => n.under)).toHaveLength(1);
+    const svg = await renderSvg(ir);
+    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(ir.edges.filter((e) => e.kind === "flow").length);
+  });
+
+  it("accepts the hint in a document given as render-IR, and ignores one that names another container", async () => {
+    const doc = {
+      ir: 1,
+      nodes: [
+        { id: "a", kind: "action", label: "a" },
+        { id: "lane", kind: "container", label: "lane", classifier: "partition" },
+        { id: "b", kind: "action", label: "b", parent: "lane", under: "a" },
+      ],
+      edges: [{ from: "a", to: "b", kind: "flow" }],
+    };
+    expect(() => validateIr(doc)).not.toThrow();
+    const svg = await renderSvg(validateIr(doc));
+    expect(svg).toContain('data-id="b"');
+  });
+});

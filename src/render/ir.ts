@@ -57,6 +57,10 @@ export type PortSide = "west" | "east" | "north" | "south";
 export interface IrNode extends IrLinks {
   id: string;
   kind: NodeKind;
+  /** Layout hint: lay this node out on the axis of the node with this id,
+   * when both share a container. Never drawn; a consumer may ignore it
+   * (PUML-135). */
+  under?: string;
   label: string;
   classifier?: string;
   stereotype?: string;

@@ -48,6 +48,8 @@ export function activityToIr(root: Node): RenderIr {
   };
   let open: Open[] = [];
   let pendingLabel: string | undefined;
+  /** The decision whose axis the next node returns to (PUML-135). */
+  let pendingUnder: string | undefined;
   let lane: string | undefined;
   const lanes = new Map<string, string>();
   const parents: string[] = [];
@@ -64,7 +66,9 @@ export function activityToIr(root: Node): RenderIr {
   };
   const add = (kind: IrNode["kind"], label: string, extra: Partial<IrNode> = {}): string => {
     const id = nextId(extra.classifier ?? kind);
-    nodes.push({ id, kind, label, parent: parents.at(-1) ?? lane, ...extra });
+    const under = pendingUnder;
+    pendingUnder = undefined;
+    nodes.push({ id, kind, label, parent: parents.at(-1) ?? lane, ...(under ? { under } : {}), ...extra });
     connect(open, id);
     open = [{ from: id }];
     last = id;
@@ -73,9 +77,12 @@ export function activityToIr(root: Node): RenderIr {
   /** Where the flows left by a branch construct rejoin: a merge diamond
    * (an unlabelled decision) when more than one survives, as PlantUML draws
    * it; a lone survivor runs on, and none leaves the flow closed (PUML-129). */
-  const merge = (ends: Open[]) => {
+  const merge = (ends: Open[], decision?: string, branches = 0) => {
     open = ends;
     if (ends.length > 1) add("decision", "", { classifier: "merge" });
+    // A lone survivor of several branches comes back under its decision, as
+    // PlantUML draws it, instead of running on down its branch (PUML-135).
+    else if (decision && ends.length === 1 && branches > 1 && ends[0].from !== decision) pendingUnder = decision;
   };
   const branchLabels = (node: Node) => node.namedChildren.filter((c) => c.type === "branch_label");
   const fieldLabel = (node: Node) => {
@@ -152,7 +159,8 @@ export function activityToIr(root: Node): RenderIr {
           }
         }
         if (!elseTaken) ends.push({ from: previous });
-        merge(ends);
+        const branches = 1 + node.namedChildren.filter((c) => c.type === "elseif_clause" || c.type === "else_clause").length + (elseTaken ? 0 : 1);
+        merge(ends, decision, branches);
         return;
       }
       case "switch_block": {
@@ -164,7 +172,7 @@ export function activityToIr(root: Node): RenderIr {
           for (const s of statementsOf(c)) visit(s);
           ends.push(...open);
         }
-        merge(ends);
+        merge(ends, decision, node.namedChildren.filter((c) => c.type === "case_clause").length);
         return;
       }
       case "while_block": {
