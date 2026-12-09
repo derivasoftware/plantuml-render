@@ -35,6 +35,9 @@ describe("activity corpus", () => {
       if (!start) continue;
       const flow = new Set(ir.nodes.filter((n) => !["note", "container"].includes(n.kind)).map((n) => n.id));
       const y = tops(await renderSvg(ir));
+      // Every flow node is measured, the start included, so a drawing the
+      // reader no longer matches fails here instead of passing empty.
+      expect([...flow].filter((id) => !y.has(id)), name).toEqual([]);
       for (const [id, top] of y) if (flow.has(id) && top < y.get(start.id)!) above.push(`${name}: ${id}`);
     }
     expect(above).toEqual([]);
