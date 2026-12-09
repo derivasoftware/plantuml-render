@@ -92,12 +92,30 @@ export interface IrEdge extends IrLinks {
   dashed?: boolean;
 }
 
+/** One piece of page furniture: its lines, and where it sits across the
+ * page (PlantUML's left / center / right). */
+export interface IrPageLine {
+  lines: string[];
+  align?: "left" | "center" | "right";
+}
+
+/** What PlantUML draws around a diagram: title and header above, caption
+ * and footer below (PUML-130). */
+export interface IrPage {
+  title?: IrPageLine;
+  header?: IrPageLine;
+  footer?: IrPageLine;
+  caption?: IrPageLine;
+}
+
 export interface RenderIr {
   ir: 1;
   title?: string;
   /** A producer's message drawn inside the SVG: which diagram kind is not
    * drawn and why (REQ-00021-1). */
   notice?: string;
+  /** Title, header, footer and caption, drawn around the content. */
+  page?: IrPage;
   nodes: IrNode[];
   edges: IrEdge[];
 }

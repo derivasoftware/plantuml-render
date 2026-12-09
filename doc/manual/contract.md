@@ -20,3 +20,12 @@ SVG in a muted, dashed box: below the content, or alone when there is
 nothing else. The bundled frontend uses it for the diagram kinds it does
 not draw. A document with no nodes and no notice is drawn as "Nothing to
 draw." rather than as an empty frame.
+
+`page` (optional, at the root) holds what PlantUML draws around a diagram:
+`title`, `header`, `footer` and `caption`, each `{ "lines": [...], "align":
+"left" | "center" | "right" }` with `align` optional. The header is drawn
+above at the right and the title centred under it; the caption is centred
+below the drawing and the footer centred under the caption. The drawing
+widens for a line longer than itself. The bundled frontend fills it from
+`title`, `header`, `footer` and `caption` in every diagram kind. A document
+without `page` draws exactly as before (contract v1, additive; 0.27.0).

@@ -1,0 +1,16 @@
+requirement:
+  id: REQ-00035-1
+  title: The renderer shall draw a diagram's title, header, footer and caption around the drawing in every diagram kind, where PlantUML places them
+  description: >
+    The frontend reads title, header, footer and caption (one line, or a block closed by end title / end header / end footer, a literal \n breaking a line, left / center / right before header or footer) into the render-IR's optional root page; the engine draws them in every layout: the header above at the right and the title centred under it, the caption centred below the drawing and the footer centred under the caption, each placed left, centre or right when the source says so. The drawing widens for a line longer than itself. A document without page draws as before.
+  rationale: >
+    PlantUML draws them and the Owner's activity diagram lost its title (PUML-127); diagrams are read as pages, and a page without its title loses what it is about (PUML-130, code-f3: every diagram kind).
+  status: DRAFT
+  asil: QM
+  parent_ids:
+    - SREQ-00001-1
+    - SREQ-00002-1
+  tags:
+    - frontend
+    - engine
+    - contract

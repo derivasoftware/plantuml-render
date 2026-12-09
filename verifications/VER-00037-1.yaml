@@ -1,0 +1,12 @@
+verification:
+  id: VER-00037-1
+  req_id: REQ-00035-1
+  title: Integration tests draw the title, header, footer and caption around activity, class, sequence and state diagrams
+  description: >
+    Each of the four kinds draws its header, title, caption and footer inside the drawing's frame, title above the drawing and caption below it; an IR with a page validates against the schema, and a document without one draws no page (PUML-130).
+  method: test
+  test_ids:
+    - tests/integration/page.test.ts::draws the title, header, footer and caption of an activity, a class, a sequence and a state diagram
+    - tests/integration/page.test.ts::puts the title above the drawing and the caption below it
+    - tests/integration/page.test.ts::validates a document with a page, and draws a document without one with no page at all
+  status: DRAFT

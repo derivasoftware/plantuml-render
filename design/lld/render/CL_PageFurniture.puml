@@ -1,0 +1,26 @@
+@startuml CL_PageFurniture
+' requirement REQ-00035-1
+
+' Title, header, footer and caption from the source to the SVG, in every
+' diagram kind: the frontend reads them into the IR's root page whatever
+' the kind it projects, and both emitters draw them around the content
+' through the shared markup, which also widens the drawing for a long
+' line. Module subs are the unit of composition in this LLD, so the
+' chapter shows the whole modules involved.
+
+!startsub PageFurniture
+
+!includesub CL_FrontendModule.puml!FrontendModule
+!includesub CL_FrontendCoreModule.puml!FrontendCoreModule
+!includesub CL_SharedModule.puml!SharedModule
+!includesub CL_EngineModule.puml!EngineModule
+!includesub CL_SequenceModule.puml!SequenceModule
+
+render.frontend.pumlToIr ..> render.frontend-core.treeToIr
+render.frontend-core.treeToIr ..> render.frontend-core.pageOf : page of any kind
+render.engine.renderSvg ..> render.shared.pageMarkup
+render.sequence.renderSequenceSvg ..> render.shared.pageMarkup
+
+!endsub
+
+@enduml

@@ -20,7 +20,7 @@ import type { ElkExtendedEdge, ElkNode, ElkPort } from "elkjs/lib/elk-api.js";
 
 import { type IrEdge, type IrNode, type RenderIr, validateIr } from "./ir.js";
 import { renderSequenceSvg } from "./sequence.js";
-import { BADGE, CHAR_W, LINE_H, PAD, STYLE, esc, idPrefix, linked, memberMarkup, refAttrs, svgRoot, tokenStyle, tooltip, noticeMarkup } from "./shared.js";
+import { BADGE, CHAR_W, LINE_H, PAD, STYLE, esc, idPrefix, linked, memberMarkup, refAttrs, svgRoot, tokenStyle, tooltip, noticeMarkup, pageMarkup } from "./shared.js";
 
 const SECTION_GAP = 4;
 const GAP_X = 40; // between nodes of one layer
@@ -1113,6 +1113,7 @@ export function emit(ir: RenderIr, placed: Placed[], routes: Map<number, Route>,
   const minY = (ys.length ? Math.min(...ys) : 0) - PAD;
   const width = (xs.length ? Math.max(...xs) : 10) + PAD - minX;
   const height = (ys.length ? Math.max(...ys) : 10) + PAD - minY;
+  const page = pageMarkup(ir.page, { minX, minY, width, height });
   const byId = new Map(placed.map((p) => [p.node.id, p]));
   const containers = placed.filter((p) => p.node.kind === "container");
   const leaves = placed.filter((p) => p.node.kind !== "container");
@@ -1131,12 +1132,13 @@ export function emit(ir: RenderIr, placed: Placed[], routes: Map<number, Route>,
     .filter(Boolean)
     .join("\n");
   return [
-    svgRoot(minX, minY, width, height),
+    svgRoot(page.box.minX, page.box.minY, page.box.width, page.box.height),
     ir.title ? `<title>${esc(ir.title)}</title>` : "",
     `<style>${STYLE}${tokenStyle(tokens)}</style>`,
     `<defs>${markers(px, arrowScale(tokens))}</defs>`,
     body,
     noticeBlock,
+    page.markup,
     "</svg>",
   ]
     .filter(Boolean)
