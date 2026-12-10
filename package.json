@@ -45,6 +45,6 @@
     "vitest": "^3.0.0"
   },
   "config": {
-    "grammar": "git+https://gitlab.semantiqa.dev/deriva/plantuml/tree-sitter-plantuml.git#v0.16.10"
+    "grammar": "git+https://github.com/derivasoftware/tree-sitter-plantuml.git#v0.16.10"
   }
 }
