@@ -954,3 +954,28 @@ describe("a while whose body is a partition (PUML-159)", () => {
     }
   });
 });
+
+describe("an elseif row's merge (PUML-160)", () => {
+  const check = async (name: string) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const xs = ["Parar", "Esperar"].map((l) => centre(by(l)));
+    const middle = (xs[0] + xs[1]) / 2;
+    const merge = placed.find((q) => q.node.kind === "decision" && q.node.classifier === "merge")!;
+    for (const p of [merge, by("Fin del cruce")]) expect(Math.abs(centre(p) - middle), `${p.node.label || "merge"} under the middle`).toBeLessThanOrEqual(2);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("sits with Fin del cruce under the middle of the row's branches, crossing nothing (02)", () => check("02-if-elseif-else"));
+  it("sits with Fin del cruce under the middle of the row's branches, crossing nothing, inside a partition (22)", () => check("22-elseif-in-partition"));
+});
