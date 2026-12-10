@@ -48,4 +48,7 @@ verification:
     - tests/integration/activity.test.ts::keeps 23's break label clear of its decision's other branch
     - tests/integration/activity.test.ts::takes ¿Bloqueada?'s 'no' level to Hacer's centre, then straight down, crossing nothing (10)
     - tests/integration/activity.test.ts::takes ¿A?'s 'no' level to Hacer B's centre, then straight down, crossing nothing (19)
+    - tests/integration/activity.test.ts::puts 19's start over the fork bar's centre and its end under the join bar's, crossing nothing
+    - tests/integration/activity.test.ts::puts 12's start over the fork bar's centre, crossing nothing
+    - tests/integration/activity.test.ts::puts 13's start over the split's centre and Procesar under the join's, crossing nothing
   status: DRAFT

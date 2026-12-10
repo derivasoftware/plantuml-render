@@ -93,6 +93,9 @@ namespace render.engine {
   class cornerLevel <<function>> {
     + cornerLevel()
   }
+  class barAxis <<function>> {
+    + barAxis()
+  }
   class onAxis <<function>> {
     + onAxis()
   }

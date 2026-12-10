@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +37,7 @@ import {
   borderPiece,
   branchCorners,
   onAxis,
+  barAxis,
   cornerLevel,
   openGutter,
   breaks,
@@ -2128,6 +2129,71 @@ describe("cornerLevel (PUML-164)", () => {
     const before = routes.get(0);
     cornerLevel(doc([d, u, o], [flow("d", "u"), flow("o", "u")]), placed, routes);
     expect(routes.get(0)).toBe(before);
+  });
+});
+
+describe("barAxis (PUML-165)", () => {
+  // start s and p above a fork f (centre 200), its branches a and b, their join j, then q and the end e below; s, p,
+  // q and e at x 100, off the bars' centre
+  const n = (id: string, kind: IrNode["kind"]): IrNode => ({ id, kind, label: id });
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const [s0, p, f, a, b, j, q, e] = [n("s", "start"), n("p", "action"), n("f", "bar"), n("a", "action"), n("b", "action"), n("j", "bar"), n("q", "action"), n("e", "end")];
+  const edges = [flow("s", "p"), flow("p", "f"), flow("f", "a"), flow("f", "b"), flow("a", "j"), flow("b", "j"), flow("j", "q"), flow("q", "e")];
+  const scene = (top: IrNode = s0) => ({
+    placed: [
+      top.kind === "decision" ? at(top, 50, 0, 100, 40) : at(top, 90, 0, 20, 20), at(p, 70, 50, 60, 30), at(f, 100, 120, 200, 6), at(a, 100, 180, 60, 30),
+      at(b, 240, 180, 60, 30), at(j, 100, 260, 200, 6), at(q, 70, 300, 60, 30), at(e, 90, 360, 20, 20),
+    ],
+    routes: new Map([
+      [0, { points: [{ x: 100, y: top.kind === "decision" ? 40 : 20 }, { x: 100, y: 50 }] }],
+      [1, { points: [{ x: 100, y: 80 }, { x: 100, y: 120 }] }],
+      [2, { points: [{ x: 130, y: 126 }, { x: 130, y: 180 }] }],
+      [3, { points: [{ x: 270, y: 126 }, { x: 270, y: 180 }] }],
+      [4, { points: [{ x: 130, y: 210 }, { x: 130, y: 260 }] }],
+      [5, { points: [{ x: 270, y: 210 }, { x: 270, y: 260 }] }],
+      [6, { points: [{ x: 100, y: 266 }, { x: 100, y: 300 }] }],
+      [7, { points: [{ x: 100, y: 330 }, { x: 100, y: 360 }] }],
+    ]),
+  });
+  const centre = (placed: ReturnType<typeof scene>["placed"], id: string) => {
+    const x = placed.find((v) => v.node.id === id)!;
+    return x.x + x.w / 2;
+  };
+  it("brings a fork's way in and the chain above it, up to the start, under the bar's centre", () => {
+    const { placed, routes } = scene();
+    barAxis(doc([s0, p, f, a, b, j, q, e], edges), placed, routes);
+    expect([centre(placed, "s"), centre(placed, "p")]).toEqual([200, 200]);
+    expect(routes.get(1)!.points).toEqual([{ x: 200, y: 80 }, { x: 200, y: 120 }]);
+    expect(routes.get(0)!.points).toEqual([{ x: 200, y: 20 }, { x: 200, y: 50 }]);
+  });
+  it("brings a join's way out and the chain below it, down to the end, under the bar's centre", () => {
+    const { placed, routes } = scene();
+    barAxis(doc([s0, p, f, a, b, j, q, e], edges), placed, routes);
+    expect([centre(placed, "q"), centre(placed, "e")]).toEqual([200, 200]);
+    expect(routes.get(6)!.points).toEqual([{ x: 200, y: 266 }, { x: 200, y: 300 }]);
+  });
+  it("stops the chain at a decision, the route from it taking a jog half way", () => {
+    const k = n("k", "decision");
+    const { placed, routes } = scene(k);
+    barAxis(doc([k, p, f, a, b, j, q, e], [flow("k", "p"), ...edges.slice(1)]), placed, routes);
+    expect(centre(placed, "k")).toBe(100);
+    expect(centre(placed, "p")).toBe(200);
+    expect(routes.get(0)!.points).toEqual([{ x: 100, y: 40 }, { x: 100, y: 45 }, { x: 200, y: 45 }, { x: 200, y: 50 }]);
+  });
+  it("leaves it all as it was when a moved box would overlap a node", () => {
+    const o = n("o", "action");
+    const { placed, routes } = scene();
+    placed.push(at(o, 180, 50, 20, 20));
+    barAxis(doc([s0, p, f, a, b, j, q, e, o], edges), placed, routes);
+    expect(centre(placed, "p")).toBe(100);
+  });
+  it("leaves it all as it was when a new route would cross another", () => {
+    const [z, w] = [n("z", "action"), n("w", "action")];
+    const { placed, routes } = scene();
+    placed.push(at(z, 330, 275, 20, 20), at(w, 0, 275, 20, 20));
+    routes.set(8, { points: [{ x: 330, y: 285 }, { x: 20, y: 285 }] });
+    barAxis(doc([s0, p, f, a, b, j, q, e, z, w], [...edges, flow("z", "w")]), placed, routes);
+    expect(centre(placed, "q")).toBe(100);
   });
 });
 
