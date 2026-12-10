@@ -1157,3 +1157,19 @@ describe("a fork's end merge under the middle of its branches (PUML-166)", () =>
     }
   });
 });
+
+describe("a split's line ends at its outer branches (PUML-167)", () => {
+  it("ends 13's split and join lines at Entrada web's and Entrada CLI's branches", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "13-split.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed } = await flowLayout(ir);
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const xs = ["Entrada web", "Entrada CLI"].map((l) => centre(placed.find((q) => q.node.label === l)!));
+    const lines = placed.filter((q) => q.node.kind === "bar" && q.node.classifier === "split");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(Math.abs(line.x - Math.min(...xs)), "left end on the outer branch").toBeLessThanOrEqual(1);
+      expect(Math.abs(line.x + line.w - Math.max(...xs)), "right end on the outer branch").toBeLessThanOrEqual(1);
+    }
+  });
+});
