@@ -42,6 +42,9 @@ namespace render.engine {
   class headerText <<function>> {
     + headerText()
   }
+  class joinAtMerges <<function>> {
+    + joinAtMerges()
+  }
   class layout <<function>> {
     + layout()
   }

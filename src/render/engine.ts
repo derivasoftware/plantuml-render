@@ -45,6 +45,8 @@ interface Route {
   points: { x: number; y: number }[];
   /** Where the label is drawn and how big it is, so the frame can hold it. */
   label?: { x: number; y: number; w: number; h: number };
+  /** False when the route ends on a bar that another route carries on (PUML-140): no arrowhead of its own. */
+  head?: boolean;
 }
 
 interface Placed {
@@ -129,9 +131,11 @@ export async function renderSvg(input: unknown, opts: RenderOptions = {}): Promi
   // Swimlanes are columns (spike PUML-53): layers from ELK, x from the lane.
   if (ir.nodes.some((n) => n.kind === "container" && n.classifier === "swimlane")) {
     const lanes = await layoutLanes(ir);
+    joinAtMerges(ir, lanes.placed, lanes.routes);
     return emit(ir, lanes.placed, lanes.routes, opts.tokens);
   }
   const { placed, routes } = await layout(ir);
+  joinAtMerges(ir, placed, routes);
   if (opts.positions && Object.keys(opts.positions).length > 0) {
     // Dragged nodes leave the router's polylines behind: edges fall back
     // to straight anchored lines until the next full layout.
@@ -740,6 +744,62 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
   return { placed, routes };
 }
 
+/** How far above a merge diamond the branches that rejoin there meet on a bar: room for one arrowhead (PUML-140). */
+export const JOIN_GAP = 18;
+/** The least a branch drops from its node before it meets the bar. */
+const JOIN_DROP = 8;
+
+/**
+ * Branches that rejoin at a merge diamond meet on a bar first (PUML-140).
+ *
+ * Every flow the layout routed into a merge's top corner would put its own
+ * arrowhead on that one point. PlantUML drops each branch straight onto one
+ * horizontal bar above the diamond and draws a single arrow from the bar into
+ * it, so here each such route becomes its node's exit, straight down to the
+ * bar, and along it to the diamond's centre, without an arrowhead; the one
+ * nearest the centre carries on into the diamond with the arrow. A branch
+ * whose way down or along the bar would cross another node keeps its route,
+ * and a merge with no room above it, or fewer than two branches that fit,
+ * is left as it was.
+ */
+export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const crosses = (x0: number, y0: number, x1: number, y1: number, skip: Placed[]) =>
+    leaves.some(
+      (p) =>
+        !skip.includes(p) &&
+        Math.max(x0, x1) > p.x && Math.min(x0, x1) < p.x + p.w && Math.max(y0, y1) > p.y && Math.min(y0, y1) < p.y + p.h,
+    );
+  for (const merge of placed) {
+    if (merge.node.kind !== "decision" || classifierOf(merge.node) !== "merge") continue;
+    const cx = Math.round(merge.x + merge.w / 2);
+    const top = merge.y;
+    const bar = top - JOIN_GAP;
+    const joined: { index: number; route: Route; start: { x: number; y: number } }[] = [];
+    ir.edges.forEach((edge, index) => {
+      if (edge.kind !== "flow" || edge.to !== merge.node.id) return;
+      const route = routes.get(index);
+      const source = byId.get(edge.from);
+      if (!route || !source || route.points.length < 2) return;
+      const start = route.points[0];
+      const end = route.points[route.points.length - 1];
+      if (Math.abs(end.y - top) > 2 || end.x < merge.x || end.x > merge.x + merge.w) return; // not on its top corner
+      if (Math.abs(start.y - (source.y + source.h)) > 2 || start.y + JOIN_DROP > bar) return; // not leaving downwards, or no room
+      if (crosses(start.x, start.y, start.x, bar, [source, merge]) || crosses(start.x, bar, cx, bar, [source, merge])) return;
+      joined.push({ index, route, start });
+    });
+    if (joined.length < 2) continue;
+    const carrier = joined.reduce((a, b) => (Math.abs(b.start.x - cx) < Math.abs(a.start.x - cx) ? b : a));
+    for (const j of joined) {
+      const down = { x: j.start.x, y: bar };
+      const points = j.start.x === cx ? [j.start, down] : [j.start, down, { x: cx, y: bar }];
+      if (j === carrier) points.push({ x: cx, y: top });
+      routes.set(j.index, { ...j.route, points, head: j === carrier });
+    }
+  }
+}
+
 /** The straight route of an edge between two nodes of one row (PUML-131):
  * from the right corner of the first to the left corner of the second,
  * with one step at half way when their middles are not level. */
@@ -1050,7 +1110,7 @@ export function emitEdge(edge: IrEdge, byId: Map<string, Placed>, px: string, ro
   // the part to the whole and the end marker lands on the right box.
   const points = DIAMOND.has(edge.kind) ? [...routed].reverse() : routed;
   const d = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
-  const marker = MARKER_BY_KIND[edge.kind];
+  const marker = route?.head === false ? undefined : MARKER_BY_KIND[edge.kind];
   const markerAttr = marker ? ` marker-end="url(#${px}${marker})"` : "";
   let label = "";
   if (edge.label) {
