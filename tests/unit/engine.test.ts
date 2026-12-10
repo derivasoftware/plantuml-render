@@ -1424,13 +1424,26 @@ describe("joinAtMerges", () => {
     const lone = new Map([[0, into(50)]]);
     joinAtMerges(ir(["a"]), [action("a", 50), merge], lone);
     expect(lone.get(0)).toEqual(into(50));
-    // a box between c and the bar: c keeps its route, a and b still join
+    // a box between c and the bar, and c's route not ending on a level piece: c keeps its route, a and b still join
     const wall = { node: { id: "w", kind: "action" as const, label: "w" }, x: 330, y: 250, w: 40, h: 20 };
-    const routes = new Map([[0, into(50)], [1, into(190)], [2, into(350)]]);
+    const bent = { points: [{ x: 350, y: 240 }, { x: 350, y: 290 }, { x: 200, y: 290 }, { x: 205, y: 300 }] };
+    const routes = new Map([[0, into(50)], [1, into(190)], [2, bent]]);
     joinAtMerges(ir(["a", "b", "c"]), [action("a", 50), action("b", 190), action("c", 350), wall, merge], routes);
-    expect(routes.get(2)).toEqual(into(350));
+    expect(routes.get(2)).toEqual(bent);
     expect(routes.get(0)?.head).toBe(false);
     expect(routes.get(1)?.head).toBe(true);
+  });
+
+  it("joins a branch refused its straight drop on its own route's last level piece, the bar moving to that level", () => {
+    // c's drop at x 350 is blocked by the wall; its route runs level at 270, then down into the corner
+    const wall = { node: { id: "w", kind: "action" as const, label: "w" }, x: 330, y: 250, w: 40, h: 10 };
+    const own = { points: [{ x: 350, y: 240 }, { x: 350, y: 245 }, { x: 380, y: 245 }, { x: 380, y: 270 }, { x: 205, y: 270 }, { x: 205, y: 300 }], label: { x: 1, y: 2, w: 3, h: 4 } };
+    const routes = new Map([[0, into(50)], [1, own]]);
+    joinAtMerges(ir(["a", "c"]), [action("a", 50), action("c", 350), wall, merge], routes);
+    expect(routes.get(0)).toEqual({ points: [{ x: 50, y: 240 }, { x: 50, y: 270 }, { x: 200, y: 270 }], label: undefined, head: false });
+    expect(routes.get(1)?.points).toEqual([...own.points.slice(0, 4), { x: 200, y: 270 }, { x: 200, y: 300 }]);
+    expect(routes.get(1)?.head).toBe(true);
+    expect(routes.get(1)?.label).toEqual(own.label); // its own route, its own label
   });
 
   it("leaves a merge with no room above it for the bar as it was", () => {
