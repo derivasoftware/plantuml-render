@@ -18,8 +18,8 @@ const SOURCES = execFileSync("git", ["ls-files", "*.puml"], { cwd: ROOT, encodin
 const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
 
 /** Why a document is not well-formed XML, or nothing: no forbidden
- * character, every attribute quoted, every entity one XML knows, and every
- * element closed in order. */
+ * character, every attribute quoted and named once per element, every
+ * entity one XML knows, and every element closed in order. */
 function notWellFormed(xml: string): string | undefined {
   const bad = FORBIDDEN.exec(xml);
   if (bad) return `character U+${bad[0].charCodeAt(0).toString(16).padStart(4, "0")} at ${bad.index}`;
@@ -32,7 +32,11 @@ function notWellFormed(xml: string): string | undefined {
     const entity = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/.exec(text + m[3]);
     if (entity) return `an unknown entity near ${m.index}`;
     at = m.index + m[0].length;
-    const [, close, name, , self] = m;
+    const [, close, name, attrs, self] = m;
+    // the same attribute twice on one element (w2:pC on !82: the coloured markers' rewrite could do it)
+    const names = [...attrs.matchAll(/([A-Za-z_][\w:.-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g)].map((a) => a[1]);
+    const twice = names.find((a, i) => names.indexOf(a) !== i);
+    if (twice) return `${twice} twice on <${name}> at ${m.index}`;
     if (close) {
       if (open.pop() !== name) return `</${name}> closes the wrong element at ${m.index}`;
     } else if (!self) open.push(name);
@@ -57,5 +61,7 @@ describe("well-formed output (PUML-137)", () => {
     expect(notWellFormed("<svg><g></svg>")).toMatch(/wrong element/);
     expect(notWellFormed("<svg><text>a & b</text></svg>")).toMatch(/entity/);
     expect(notWellFormed("<svg>")).toMatch(/never closed/);
+    expect(notWellFormed('<svg><marker id="a" id="b"/></svg>')).toMatch(/id twice on <marker>/);
+    expect(notWellFormed('<svg><a href="x?id=1&amp;id=2" id="a"/></svg>')).toBeUndefined();
   });
 });
