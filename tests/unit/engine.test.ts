@@ -2090,9 +2090,32 @@ describe("a loop beside another one (PUML-152)", () => {
     const crossed = doc([...ir.nodes, p, q], [...ir.edges, flow("p", "q")]);
     placed.push(at(p, -300, 60, 60, 40), at(q, 600, 60, 60, 40));
     routes.set(6, { points: [{ x: -240, y: 80 }, { x: 600, y: 80 }] });
-    const before = JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w]));
+    placed[3].label = { x: 120, y: 10, w: 20, h: 14 }; // a port's name on w2, put back too (PUML-155)
+    const before = JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w, r.label]));
     loopRoutes(crossed, placed, routes);
-    expect(JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w]))).toBe(before);
+    expect(JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w, r.label]))).toBe(before);
+  });
+  it("moves a port's name along with the node the gutter moves (PUML-155)", () => {
+    const { placed, routes } = scene(10);
+    placed[3].label = { x: 120, y: 10, w: 20, h: 14 };
+    loopRoutes(ir, placed, routes);
+    expect(placed[3].label!.x - placed[3].x).toBe(10);
+  });
+  it("lets only a bar or a container stretch over the gutter: an action across it refuses it (PUML-155)", () => {
+    // an action r below both loops, straddling w1's right edge (x 100): a gutter would widen it
+    const { placed, routes } = scene(10);
+    const r = node("r", "action");
+    const across = doc([...ir.nodes, r], ir.edges);
+    placed.push(at(r, 60, 400, 80, 30));
+    loopRoutes(across, placed, routes);
+    expect([placed[3].x, placed[6].w]).toEqual([110, 80]);
+    // a bar there stretches, and the gutter is made
+    const { placed: placed2, routes: routes2 } = scene(10);
+    const bar: IrNode = { id: "r", kind: "bar", label: "" };
+    placed2.push(at(bar, 60, 400, 80, 6));
+    loopRoutes(doc([...ir.nodes, bar], ir.edges), placed2, routes2);
+    expect(placed2[3].x).toBeGreaterThanOrEqual(100 + 2 * BACK_GAP);
+    expect(placed2[6].w).toBeGreaterThan(80);
   });
 });
 

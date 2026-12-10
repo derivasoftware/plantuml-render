@@ -1305,7 +1305,8 @@ export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
   };
   const stuckLoops = () => loopExits(ir).filter((l) => l.exits.length && routes.has(l.back) && !fromSide(l.back));
   // a loop whose right is taken by what stands beside it (19: the other fork branch) gets room there first: a gutter
-  // right of the loop, everything beyond it moved right (PUML-152); kept only when the loop then finds its sides
+  // right of the loop, everything beyond it moved right (PUML-152), a bar or a container across it stretched, and
+  // anything else across it refusing it (PUML-155); kept only when the loop then finds its sides
   for (const l of stuckLoops()) {
     const own = solid(placed).filter((p) => l.own.has(p.node.id));
     if (!own.length) continue;
@@ -1315,12 +1316,16 @@ export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
     if (!beyond.length) continue;
     const gap = Math.ceil(x0 + 2 * BACK_GAP - Math.min(...beyond.map((p) => p.x)));
     if (gap <= 0) continue;
-    const saved = placed.map((p) => ({ x: p.x, w: p.w }));
+    // only a bar or a container stretches over the gutter; any other node across it refuses it (PUML-155)
+    if (placed.some((p) => p.x < x0 && p.x + p.w > x0 && p.node.kind !== "bar" && p.node.kind !== "container")) continue;
+    const saved = placed.map((p) => ({ x: p.x, w: p.w, ...(p.label ? { label: p.label } : {}) }));
     const savedBefore = before;
     const shift = (x: number) => (x >= x0 ? x + gap : x);
     for (const p of placed) {
-      if (p.x >= x0) p.x += gap;
-      else if (p.x + p.w > x0) p.w += gap; // a bar or a box across the gutter stretches over it
+      if (p.x >= x0) {
+        p.x += gap;
+        if (p.label) p.label = { ...p.label, x: p.label.x + gap }; // its port's name along with it (PUML-155)
+      } else if (p.x + p.w > x0) p.w += gap; // a bar or a container across the gutter stretches over it
     }
     before = before.map(([i, r]) => [i, { ...r, points: r.points.map((q) => ({ x: shift(q.x), y: q.y })), label: r.label && { ...r.label, x: shift(r.label.x) } }] as const);
     run(new Set());
