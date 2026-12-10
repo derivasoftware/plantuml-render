@@ -769,6 +769,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     rowAxis(level, out.placed, out.routes);
     spanBars(level, out.placed, out.routes);
     barAxis(level, out.placed, out.routes);
+    barLanding(level, out.placed, out.routes);
     forkMerge(level, out.placed, out.routes);
     cornerLevel(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
@@ -2047,6 +2048,41 @@ export function barAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
     if (bad) continue;
     for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
     for (const [i, r] of next) routes.set(i, r);
+  }
+}
+
+/**
+ * A fork's one way in that barAxis could not bring to the bar's centre, its
+ * chain staying where it is, still meets the bar at its centre, as PlantUML
+ * draws it (PUML-168, 17's Seguir): a way whose last pieces are level then
+ * down into the bar takes its level piece on to the centre, the drop there.
+ * Refused, the route left as it was, when the new route would pass through a
+ * node or cross another route.
+ */
+export function barLanding(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e, i }) => e.kind === "flow" && routes.has(i));
+  for (const bar of placed) {
+    if (bar.node.kind !== "bar") continue;
+    const ins = flows.filter(({ e }) => e.to === bar.node.id);
+    const outs = flows.filter(({ e }) => e.from === bar.node.id);
+    if (outs.length < 2 || ins.length !== 1) continue;
+    const { e, i } = ins[0];
+    const r = routes.get(i)!;
+    const cx = Math.round(bar.x + bar.w / 2);
+    const pts = r.points.map((q) => ({ ...q }));
+    const n = pts.length;
+    if (n < 3) continue;
+    const [a, b, c] = [pts[n - 3], pts[n - 2], pts[n - 1]];
+    if (c.x === cx || b.x !== c.x || a.y !== b.y) continue;
+    b.x = cx;
+    c.x = cx;
+    const ends = [byId.get(e.from), byId.get(e.to)].filter((p): p is Placed => !!p);
+    const bad =
+      pts.some((q, k) => k > 0 && segmentCrosses(leaves, pts[k - 1].x, pts[k - 1].y, q.x, q.y, ends)) ||
+      [...routes].some(([j, o]) => j !== i && ir.edges[j].to !== e.to && ir.edges[j].from !== e.from && routesCross(pts, o.points));
+    if (!bad) routes.set(i, { ...r, points: pts });
   }
 }
 

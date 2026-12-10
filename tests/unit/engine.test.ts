@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis, render.engine.forkMerge, render.engine.mergeToMiddle
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis, render.engine.forkMerge, render.engine.mergeToMiddle, render.engine.barLanding
 import { describe, expect, it } from "vitest";
 
 import {
@@ -38,6 +38,7 @@ import {
   branchCorners,
   onAxis,
   barAxis,
+  barLanding,
   forkMerge,
   mergeToMiddle,
   cornerLevel,
@@ -2283,6 +2284,63 @@ describe("forkMerge and mergeToMiddle (PUML-166)", () => {
     mergeToMiddle(ir, placed, routes, placed[3], 70);
     expect(["m", "q", "e"].map((id) => centre(placed, id))).toEqual([200, 200, 130]);
     expect(routes.get(5)!.points).toEqual([{ x: 200, y: 310 }, { x: 200, y: 325 }, { x: 130, y: 325 }, { x: 130, y: 340 }]);
+  });
+});
+
+describe("barLanding (PUML-168)", () => {
+  // s (x 400..460) above and right of a fork f (x 100..300, centre 200); its way down, level, and down onto the bar at
+  // x 280; the fork's branches a and b below
+  const n = (id: string, kind: IrNode["kind"]): IrNode => ({ id, kind, label: id });
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const [s0, f, a, b] = [n("s", "action"), n("f", "bar"), n("a", "action"), n("b", "action")];
+  const edges = [flow("s", "f"), flow("f", "a"), flow("f", "b")];
+  const scene = (land = 280) => ({
+    placed: [at(s0, 400, 100, 60, 30), at(f, 100, 200, 200, 6), at(a, 100, 260, 60, 30), at(b, 240, 260, 60, 30)],
+    routes: new Map([
+      [0, { points: [{ x: 430, y: 130 }, { x: 430, y: 170 }, { x: land, y: 170 }, { x: land, y: 200 }] }],
+      [1, { points: [{ x: 130, y: 206 }, { x: 130, y: 260 }] }],
+      [2, { points: [{ x: 270, y: 206 }, { x: 270, y: 260 }] }],
+    ]),
+  });
+  it("takes a fork's way in, level then down, on to the bar's centre", () => {
+    const { placed, routes } = scene();
+    barLanding(doc([s0, f, a, b], edges), placed, routes);
+    expect(routes.get(0)!.points).toEqual([{ x: 430, y: 130 }, { x: 430, y: 170 }, { x: 200, y: 170 }, { x: 200, y: 200 }]);
+    expect(placed[0].x).toBe(400);
+  });
+  it("leaves a way that already lands at the centre", () => {
+    const { placed, routes } = scene(200);
+    const way = routes.get(0);
+    barLanding(doc([s0, f, a, b], edges), placed, routes);
+    expect(routes.get(0)).toBe(way);
+  });
+  it("leaves a join's way out", () => {
+    const [j, q] = [n("j", "bar"), n("q", "action")];
+    const { placed, routes } = scene();
+    placed.push(at(j, 100, 320, 200, 6), at(q, 400, 380, 60, 30));
+    routes.set(3, { points: [{ x: 130, y: 290 }, { x: 130, y: 320 }] });
+    routes.set(4, { points: [{ x: 270, y: 290 }, { x: 270, y: 320 }] });
+    routes.set(5, { points: [{ x: 280, y: 326 }, { x: 280, y: 350 }, { x: 430, y: 350 }, { x: 430, y: 380 }] });
+    const out = routes.get(5);
+    barLanding(doc([s0, f, a, b, j, q], [...edges, flow("a", "j"), flow("b", "j"), flow("j", "q")]), placed, routes);
+    expect(routes.get(5)).toBe(out);
+  });
+  it("leaves the way as it was when the longer level piece would pass through a node", () => {
+    const o = n("o", "action");
+    const { placed, routes } = scene();
+    placed.push(at(o, 220, 160, 30, 20));
+    const way = routes.get(0);
+    barLanding(doc([s0, f, a, b, o], edges), placed, routes);
+    expect(routes.get(0)).toBe(way);
+  });
+  it("leaves the way as it was when the longer level piece would cross another route", () => {
+    const [z, w] = [n("z", "action"), n("w", "action")];
+    const { placed, routes } = scene();
+    placed.push(at(z, 230, 140, 20, 10), at(w, 230, 186, 20, 8));
+    routes.set(3, { points: [{ x: 240, y: 150 }, { x: 240, y: 186 }] });
+    const way = routes.get(0);
+    barLanding(doc([s0, f, a, b, z, w], [...edges, flow("z", "w")]), placed, routes);
+    expect(routes.get(0)).toBe(way);
   });
 });
 
