@@ -55,3 +55,9 @@ the row of the node it names, ahead of it. The bundled frontend sets
 a note on the left, so notes sit next to their node as in PlantUML. The
 same limits apply: honoured at the top level, never drawn, ignorable, and
 a document without it lays out as before (contract v1, additive; 0.30.0).
+
+`color` (optional, on an edge) is the colour its line and arrowhead are
+drawn in, as PlantUML's `-[#red]->` gives it: a colour name or a 3- or
+6-digit hex value, nothing else (the schema says so, so no other text
+reaches the SVG). Absent, the theme's edge colour, as before (contract v1,
+additive; 0.31.0).

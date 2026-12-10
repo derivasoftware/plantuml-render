@@ -1,8 +1,8 @@
 // @covers render.activity.isActivity, render.activity.paren, render.activity.actionText
-// @covers render.activity.activityToIr
+// @covers render.activity.activityToIr, render.activity.arrowColor
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { actionText, activityToIr, isActivity, paren } from "../../src/render/activity.js";
+import { actionText, activityToIr, arrowColor, isActivity, paren } from "../../src/render/activity.js";
 import type { CstNode } from "../../src/render/frontend-core.js";
 import { load } from "../../src/render/frontend.js";
 
@@ -284,14 +284,24 @@ describe("activityToIr", () => {
     expect(ir.edges).toContainEqual({ from: "merge-1", to: "action-3", kind: "flow" });
   });
 
-  it("gives a split no bars: each branch hangs off what came before", () => {
+  it("opens and closes a split at a thin split line, as PlantUML draws it", () => {
     const ir = toIr(":first;", "split", ":a;", "split again", ":b;", "end split", ":c;");
-    expect(ir.nodes.some((n) => n.kind === "bar")).toBe(false);
+    expect(ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier)).toEqual(["split", "split"]);
     expect(ir.edges).toEqual([
-      { from: "action-1", to: "action-2", kind: "flow" },
-      { from: "action-1", to: "action-3", kind: "flow" },
-      { from: "action-2", to: "action-4", kind: "flow" },
-      { from: "action-3", to: "action-4", kind: "flow" },
+      { from: "action-1", to: "split-1", kind: "flow" },
+      { from: "split-1", to: "action-2", kind: "flow" },
+      { from: "split-1", to: "action-3", kind: "flow" },
+      { from: "action-2", to: "split-2", kind: "flow" },
+      { from: "action-3", to: "split-2", kind: "flow" },
+      { from: "split-2", to: "action-4", kind: "flow" },
+    ]);
+  });
+
+  it("colours the next edge as its arrow says, and only that edge", () => {
+    const ir = toIr(":a;", "-[#red]-> label;", ":b;", ":c;");
+    expect(ir.edges).toEqual([
+      { from: "action-1", to: "action-2", kind: "flow", label: "label", color: "red" },
+      { from: "action-2", to: "action-3", kind: "flow" },
     ]);
   });
 
@@ -348,5 +358,19 @@ describe("activityToIr", () => {
     const ir = toIr("note right: lonely", ":a;");
     expect(ir.nodes[0]).toMatchObject({ kind: "note", label: "lonely" });
     expect(ir.edges).toEqual([]);
+  });
+});
+
+describe("arrowColor", () => {
+  it("reads a colour name or a hex value from an arrow, among its other options", () => {
+    expect(arrowColor("-[#red]->")).toBe("red");
+    expect(arrowColor("-[#FF0000,dashed]->")).toBe("#FF0000");
+    expect(arrowColor("-[dashed,#Blue]->")).toBe("blue");
+  });
+
+  it("names no colour for a plain arrow or anything else between the brackets", () => {
+    expect(arrowColor("->")).toBeUndefined();
+    expect(arrowColor("-[dashed]->")).toBeUndefined();
+    expect(arrowColor('-[#red" onload="x]->')).toBeUndefined();
   });
 });

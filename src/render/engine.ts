@@ -226,7 +226,7 @@ export function nodeSize(node: IrNode): { w: number; h: number } {
   }
   if (node.kind === "start") return { w: 20, h: 20 };
   if (node.kind === "end") return { w: 24, h: 24 };
-  if (node.kind === "bar") return { w: 120, h: 6 };
+  if (node.kind === "bar") return { w: 120, h: node.classifier === "split" ? 2 : 6 };
   if (node.kind === "note") {
     const lines = noteLines(node);
     return {
@@ -492,7 +492,11 @@ export function toElk(ir: RenderIr): ElkGraph {
       id: `e${i}`,
       sources: [up ? edge.to : edge.from],
       targets: [up ? edge.from : edge.to],
-      labels: edge.label ? [labelBox(edge.label)] : undefined,
+      // a branch's label sits where it leaves its decision, as PlantUML puts
+      // it at the diamond's corner, not half way down the edge (PUML-133)
+      labels: edge.label
+        ? [{ ...labelBox(edge.label), ...(byId.get(edge.from)?.kind === "decision" && edge.kind === "flow" ? { layoutOptions: { "elk.edgeLabels.placement": "TAIL" } } : {}) }]
+        : undefined,
     } as ElkExtendedEdge;
   };
   // A diagram with boundary ports is a block diagram: its signals enter on
@@ -1078,6 +1082,25 @@ export function arrowScale(tokens: Record<string, string> | undefined): number {
   return Number.isFinite(raw) && raw > 0 ? Math.min(raw, 4) : 1;
 }
 
+/** The id suffix of the arrowheads drawn in one colour (PUML-133). */
+export function colorKey(color: string): string {
+  return `-c-${color.replace(/[^0-9A-Za-z]/g, "")}`;
+}
+
+/** The arrowheads again, in each colour an edge asks for: a marker is
+ * painted where it is defined, so a coloured line needs its own. */
+export function colouredMarkers(base: string, colors: string[]): string {
+  return [...new Set(colors)]
+    .map((color) =>
+      base
+        .replace(/<marker id="([^"]*)"/g, (_m, id: string) => `<marker id="${id}${colorKey(color)}"`)
+        .replace(/<path( class="([^"]*)")?/g, (_m, cls: string | undefined, name: string | undefined) =>
+          `<path${cls ?? ""} style="stroke:${esc(color)};${name === "pr-solid" || name === "pr-filled" ? `fill:${esc(color)}` : ""}"`,
+        ),
+    )
+    .join("");
+}
+
 export const markers = (px: string, scale = 1) => {
   const at = (n: number) => Math.round(n * scale * 100) / 100;
   return `
@@ -1232,7 +1255,9 @@ export function emitEdge(edge: IrEdge, byId: Map<string, Placed>, px: string, ro
   const points = DIAMOND.has(edge.kind) ? [...routed].reverse() : routed;
   const d = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
   const marker = route?.head === false ? undefined : MARKER_BY_KIND[edge.kind];
-  const markerAttr = marker ? ` marker-end="url(#${px}${marker})"` : "";
+  const tint = edge.color ? colorKey(edge.color) : "";
+  const markerAttr = marker ? ` marker-end="url(#${px}${marker}${tint})"` : "";
+  const ink = edge.color ? ` style="stroke:${esc(edge.color)}"` : "";
   let label = "";
   if (edge.label) {
     let at: { x: number; y: number } | undefined = route?.label;
@@ -1262,7 +1287,7 @@ export function emitEdge(edge: IrEdge, byId: Map<string, Placed>, px: string, ro
     `<g class="pr-edge-group" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}"${refAttrs(edge.refs)}>` +
     tooltip(edge.title) +
     `<path class="pr-edge-hit" d="${d}"/>` +
-    `<path class="pr-edge pr-edge-${edge.kind}" d="${d}"${markerAttr}/>` +
+    `<path class="pr-edge pr-edge-${edge.kind}" d="${d}"${markerAttr}${ink}/>` +
     `</g>`;
   return { path: linked(edge.href, path), label };
 }
@@ -1417,7 +1442,7 @@ export function emit(ir: RenderIr, placed: Placed[], routes: Map<number, Route>,
     svgRoot(page.box.minX, page.box.minY, page.box.width, page.box.height),
     ir.title ? `<title>${esc(ir.title)}</title>` : "",
     `<style>${STYLE}${tokenStyle(tokens)}</style>`,
-    `<defs>${markers(px, arrowScale(tokens))}</defs>`,
+    `<defs>${markers(px, arrowScale(tokens))}${colouredMarkers(markers(px, arrowScale(tokens)), ir.edges.flatMap((e) => (e.color ? [e.color] : [])))}</defs>`,
     body,
     noticeBlock,
     page.markup,
