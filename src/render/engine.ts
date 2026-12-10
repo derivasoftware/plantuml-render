@@ -766,6 +766,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     loopRoutes(level, out.placed, out.routes);
     backwardBeside(level, out.placed, out.routes);
     onAxis(level, out.placed, out.routes);
+    rowAxis(level, out.placed, out.routes);
     spanBars(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
     return out;
@@ -1742,6 +1743,104 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     Object.assign(bar, { x: wide.x, w: wide.w });
     for (const [i, r] of next) routes.set(i, r);
   }
+}
+
+/** The least gap rowAxis leaves between two branch nodes of an elseif row. */
+const ROW_GAP = 12;
+
+/**
+ * An elseif row's branches drop as PlantUML draws them (PUML-157): each row
+ * decision's first branch straight from its bottom vertex to its node, moved
+ * under it, and the row's last decision's else out of its right corner,
+ * level, then down into its node. A node the move would run into, further
+ * along the row, moves right to keep the gap it had. Refused, all left as
+ * the layout made it, when a moved box would overlap another node or a new
+ * route would cross a node or another route.
+ */
+export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const row = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge" && (n.beside || ir.nodes.some((m) => m.beside === n.id)));
+  if (!row.length) return;
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const inRow = new Set(row.map((n) => n.id));
+  const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.kind === "flow");
+  const branches = (d: string) => flows.filter(({ e, i }) => e.from === d && !inRow.has(e.to) && routes.has(i));
+  const saved = new Map(placed.map((p) => [p, p.x]));
+  const savedRoutes = new Map(routes);
+  const shift = (p: Placed, dx: number) => {
+    p.x += dx;
+    // its way out leaves its bottom where it now stands: the vertical piece moves with it
+    for (const { e, i } of flows) {
+      if (e.from !== p.node.id) continue;
+      const r = routes.get(i)!;
+      const x0 = r.points[0].x;
+      const pts = r.points.map((q) => ({ ...q }));
+      const n = pts.length;
+      let k = 0;
+      for (; k < n - 1 && pts[k].x === x0; k++) pts[k].x += dx;
+      // straight down into the next node: its end stays, a jog half way
+      if (k === n - 1 && pts[n - 1].x === x0) {
+        const ym = Math.round((pts[0].y + pts[n - 1].y) / 2);
+        pts.splice(1, n - 2, { x: x0 + dx, y: ym }, { x: x0, y: ym });
+      }
+      routes.set(i, { ...r, points: pts });
+    }
+  };
+  const decisions = row.map((n) => byId.get(n.id)!).filter(Boolean).sort((a, b) => a.x - b.x);
+  const targets = decisions.flatMap((d) => branches(d.node.id).map(({ e }) => byId.get(e.to)!)).filter(Boolean);
+  for (const d of decisions) {
+    const [first, ...rest] = branches(d.node.id);
+    if (!first) continue;
+    const t = byId.get(first.e.to);
+    if (!t || t.node.kind !== "action") continue;
+    const cx = d.x + d.w / 2;
+    const dx = Math.round(cx - (t.x + t.w / 2));
+    if (dx) {
+      shift(t, dx);
+      // what stands right of it along the row moves right only as far as it must, ROW_GAP clear of the one before
+      let edge = t.x + t.w;
+      for (const u of targets.filter((u) => u !== t && saved.get(u)! > saved.get(t)!).sort((a, b) => a.x - b.x)) {
+        const need = Math.round(edge + ROW_GAP - u.x);
+        if (need > 0) shift(u, need);
+        edge = u.x + u.w;
+      }
+    }
+    routes.set(first.i, { ...routes.get(first.i)!, points: [{ x: cx, y: d.y + d.h }, { x: cx, y: t.y }] });
+    const r0 = routes.get(first.i)!;
+    if (r0.label) routes.set(first.i, { ...r0, label: { ...r0.label, x: cx + 6, y: d.y + d.h + 13 } });
+    // the row's last decision: its else out of the right corner
+    if (rest.length === 1 && !ir.nodes.some((m) => m.beside === d.node.id)) {
+      const u = byId.get(rest[0].e.to);
+      if (u) {
+        const ux = u.x + u.w / 2;
+        const cy = d.y + d.h / 2;
+        if (ux > d.x + d.w) {
+          const r = routes.get(rest[0].i)!;
+          routes.set(rest[0].i, { ...r, points: [{ x: d.x + d.w, y: cy }, { x: ux, y: cy }, { x: ux, y: u.y }], label: r.label && { ...r.label, x: d.x + d.w + 4, y: cy - r.label.h - 2 } });
+        }
+      }
+    }
+  }
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const container = (p: Placed) => (p.node.parent ? byId.get(p.node.parent) : undefined);
+  const bad =
+    leaves.some((a, k) => leaves.some((b, l) => l > k && overlap(a, b))) ||
+    leaves.some((p) => {
+      const c = container(p);
+      return !!c && (p.x < c.x || p.x + p.w > c.x + c.w);
+    }) ||
+    [...routes].some(([i, r]) => {
+      const e = ir.edges[i];
+      const ends = [byId.get(e.from), byId.get(e.to)].filter((p): p is Placed => !!p);
+      return (
+        r.points.some((q, k) => k > 0 && segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
+        [...routes].some(([j, o]) => j > i && ir.edges[j].to !== e.to && ir.edges[j].from !== e.from && routesCross(r.points, o.points))
+      );
+    });
+  if (!bad) return;
+  for (const [p, x] of saved) p.x = x;
+  routes.clear();
+  for (const [i, r] of savedRoutes) routes.set(i, r);
 }
 
 /** How far above a merge diamond the branches that rejoin there meet on a bar: room for one arrowhead (PUML-140). */

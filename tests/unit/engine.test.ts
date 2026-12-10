@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +37,7 @@ import {
   borderPiece,
   branchCorners,
   onAxis,
+  rowAxis,
   spanBars,
   solid,
   portOf,
@@ -2241,5 +2242,67 @@ describe("onAxis with straight runs (PUML-154)", () => {
     onAxis(ir, placed, routes, "runs");
     expect(centre(placed, "c")).toBe(130);
     expect(centre(placed, "d")).toBe(250);
+  });
+});
+
+describe("rowAxis (PUML-157)", () => {
+  // an elseif row: d1 (x 0..100) then d2 beside it (x 140..240); d1's 'sí' a, d2's 'sí' b and its else c, all into m
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const node = (id: string, kind: "action" | "decision", extra: Partial<IrNode> = {}): IrNode => ({ id, kind, label: id, ...extra });
+  const m: IrNode = { id: "m", kind: "decision", label: "", classifier: "merge" };
+  const nodes = [node("d1", "decision"), node("d2", "decision", { beside: "d1" }), node("a", "action"), node("b", "action"), node("c", "action"), m];
+  const edges = [flow("d1", "a", "sí"), flow("d1", "d2"), flow("d2", "b", "sí"), flow("d2", "c", "no"), flow("a", "m"), flow("b", "m"), flow("c", "m")];
+  const scene = (extra: { nodes?: IrNode[]; at?: ReturnType<typeof at>[] } = {}) => {
+    const ir = doc([...nodes, ...(extra.nodes ?? [])], edges);
+    const placed = [
+      at(ir.nodes[0], 0, 0, 100, 40), at(ir.nodes[1], 140, 0, 100, 40), at(ir.nodes[2], 10, 100, 60, 40),
+      at(ir.nodes[3], 140, 100, 60, 40), at(ir.nodes[4], 210, 100, 80, 40), at(m, 135, 200, 20, 20), ...(extra.at ?? []),
+    ];
+    const routes = new Map([
+      [0, { points: [{ x: 45, y: 40 }, { x: 45, y: 70 }, { x: 40, y: 70 }, { x: 40, y: 100 }] }],
+      [1, { points: [{ x: 100, y: 20 }, { x: 140, y: 20 }] }],
+      [2, { points: [{ x: 185, y: 40 }, { x: 185, y: 70 }, { x: 170, y: 70 }, { x: 170, y: 100 }] }],
+      [3, { points: [{ x: 195, y: 40 }, { x: 195, y: 70 }, { x: 250, y: 70 }, { x: 250, y: 100 }] }],
+      [4, { points: [{ x: 40, y: 140 }, { x: 40, y: 180 }, { x: 145, y: 180 }, { x: 145, y: 200 }] }],
+      [5, { points: [{ x: 170, y: 140 }, { x: 170, y: 180 }, { x: 145, y: 180 }, { x: 145, y: 200 }] }],
+      [6, { points: [{ x: 250, y: 140 }, { x: 250, y: 180 }, { x: 145, y: 180 }, { x: 145, y: 200 }] }],
+    ]);
+    return { ir, placed, routes };
+  };
+  it("drops each decision's 'sí' straight from its bottom vertex, its node moved under it, its way out along", () => {
+    const { ir, placed, routes } = scene();
+    rowAxis(ir, placed, routes);
+    expect(placed[2].x + placed[2].w / 2).toBe(50);
+    expect(routes.get(0)!.points).toEqual([{ x: 50, y: 40 }, { x: 50, y: 100 }]);
+    expect(placed[3].x + placed[3].w / 2).toBe(190);
+    expect(routes.get(2)!.points).toEqual([{ x: 190, y: 40 }, { x: 190, y: 100 }]);
+    expect(routes.get(4)!.points).toEqual([{ x: 50, y: 140 }, { x: 50, y: 180 }, { x: 145, y: 180 }, { x: 145, y: 200 }]);
+  });
+  it("moves a node further along the row right only as far as it must, ROW_GAP clear of the one moved", () => {
+    const { ir, placed, routes } = scene();
+    rowAxis(ir, placed, routes);
+    expect(placed[4].x).toBe(placed[3].x + placed[3].w + 12);
+  });
+  it("takes the row's last decision's else out of its right corner, level, then down", () => {
+    const { ir, placed, routes } = scene();
+    rowAxis(ir, placed, routes);
+    const cx = placed[4].x + placed[4].w / 2;
+    expect(routes.get(3)!.points).toEqual([{ x: 240, y: 20 }, { x: cx, y: 20 }, { x: cx, y: 100 }]);
+  });
+  it("keeps the end of a way out that ran straight down into the next node, with a jog half way", () => {
+    const { ir, placed, routes } = scene();
+    routes.set(4, { points: [{ x: 40, y: 140 }, { x: 40, y: 200 }] });
+    placed[5].x = 30; // m under a: a's way into it straight down
+    rowAxis(ir, placed, routes);
+    expect(routes.get(4)!.points).toEqual([{ x: 50, y: 140 }, { x: 50, y: 170 }, { x: 40, y: 170 }, { x: 40, y: 200 }]);
+  });
+  it("puts everything back when a moved box would overlap a node", () => {
+    // o stands between b and c: b moved under d2 would run into it
+    const o = node("o", "action");
+    const { ir, placed, routes } = scene({ nodes: [o] });
+    placed.push(at(o, 202, 100, 6, 40));
+    const before = JSON.stringify([placed.map((p) => p.x), [...routes]]);
+    rowAxis(ir, placed, routes);
+    expect(JSON.stringify([placed.map((p) => p.x), [...routes]])).toBe(before);
   });
 });

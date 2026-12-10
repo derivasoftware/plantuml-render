@@ -84,6 +84,9 @@ namespace render.engine {
   class onAxis <<function>> {
     + onAxis()
   }
+  class rowAxis <<function>> {
+    + rowAxis()
+  }
   class branchCorners <<function>> {
     + branchCorners()
   }

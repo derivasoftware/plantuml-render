@@ -35,4 +35,6 @@ verification:
     - tests/integration/activity.test.ts::draws 21-loop-in-partition's two loops as one column, with no crossings
     - tests/integration/activity.test.ts::drops straight from a loop's condition onto the fork below it, crossing nothing
     - tests/integration/activity.test.ts::keeps a fork bar within its branches when the route into it comes from beyond, the route keeping its jog
+    - tests/integration/activity.test.ts::drops each 'sí' straight and takes the else out of the last decision's right corner, crossing nothing
+    - tests/integration/activity.test.ts::does the same inside a partition
   status: DRAFT

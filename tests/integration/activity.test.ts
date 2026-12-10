@@ -874,3 +874,34 @@ describe("a route into a fork bar (PUML-156)", () => {
     expect(routes.get(ir.edges.findIndex((e) => e.from === seguir.node.id && e.to === fork.node.id))!.points.length, "Seguir's way in jogs").toBeGreaterThan(2);
   });
 });
+
+describe("an elseif row's branches (PUML-157)", () => {
+  const row = async (name: string) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const route = (from: string, label: string) => routes.get(ir.edges.findIndex((e) => e.from === by(from).node.id && e.label === label))!.points;
+    for (const d of ["¿Rojo?", "¿Ámbar?", "¿Verde?"].map(by)) {
+      const cx = d.x + d.w / 2;
+      const yes = route(d.node.label!, "sí");
+      expect(yes, `${d.node.label} 'sí' straight down from its bottom vertex`).toEqual([{ x: cx, y: d.y + d.h }, { x: cx, y: yes[1].y }]);
+    }
+    const green = by("¿Verde?");
+    const no = route("¿Verde?", "no");
+    expect(no[0], "'no' from ¿Verde?'s right corner").toEqual({ x: green.x + green.w, y: green.y + green.h / 2 });
+    expect(no[1].y, "level").toBe(no[0].y);
+    expect(no.at(-1)!.x, "then down").toBe(no.at(-2)!.x);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("drops each 'sí' straight and takes the else out of the last decision's right corner, crossing nothing", () => row("02-if-elseif-else"));
+  it("does the same inside a partition", () => row("22-elseif-in-partition"));
+});
