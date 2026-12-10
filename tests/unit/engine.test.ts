@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide
 import { describe, expect, it } from "vitest";
 
 import {
@@ -38,6 +38,8 @@ import {
   branchCorners,
   onAxis,
   openGutter,
+  breaks,
+  breakSide,
   rowAxis,
   spanBars,
   solid,
@@ -2000,6 +2002,68 @@ describe("exitRoutes and loopBackRoutes round a partition laid out as one box (P
     expect(back[0]).toEqual({ x: 170, y: 300 });
     expect(back.at(-1)).toEqual({ x: 200, y: 20 });
     expect(back.at(-2)!.y).toBe(20);
+  });
+});
+
+describe("a break out of its decision's bottom vertex (PUML-162)", () => {
+  // a while w: its body a, the break test k (its 'sí' a break to the merge m after the loop, its 'no' to g, the
+  // body's last node), g back up to w; w's 'no' to m
+  const n = (id: string, kind: IrNode["kind"], extra: Partial<IrNode> = {}): IrNode => ({ id, kind, label: id, ...extra });
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const [w, a, k, g, m] = [n("w", "decision"), n("a", "action"), n("k", "decision"), n("g", "action"), n("m", "decision", { classifier: "merge" })];
+  const ir = doc([w, a, k, g, m], [flow("w", "a", "sí"), flow("a", "k"), flow("k", "m", "sí"), flow("k", "g", "no"), flow("g", "w"), flow("w", "m", "no")]);
+  const scene = () => {
+    const placed = [at(w, 100, 0, 100, 40), at(a, 110, 80, 80, 30), at(k, 100, 150, 100, 40), at(g, 110, 240, 80, 30), at(m, 140, 330, 20, 20)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 80 }] }],
+      [1, { points: [{ x: 150, y: 110 }, { x: 150, y: 150 }] }],
+      [2, { points: [{ x: 100, y: 170 }, { x: 60, y: 170 }, { x: 60, y: 312 }, { x: 150, y: 312 }, { x: 150, y: 330 }] }],
+      [3, { points: [{ x: 150, y: 190 }, { x: 150, y: 240 }] }],
+      [4, { points: [{ x: 150, y: 270 }, { x: 150, y: 290 }, { x: 230, y: 290 }, { x: 230, y: 20 }, { x: 200, y: 20 }] }],
+      [5, { points: [{ x: 100, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 312 }, { x: 150, y: 312 }, { x: 150, y: 330 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("counts a while's break as an exit even when its decision's other branch is the body's last node", () => {
+    expect(loopExits(ir)[0].exits).toContain(2);
+  });
+  it("finds the breaks: exits from a decision other than the loop's own", () => {
+    expect([...breaks(ir)]).toEqual([2]);
+  });
+  it("finds no break in a backward repeat, whose condition leads straight to the backward action", () => {
+    const [t, d, b, z] = [n("t", "action"), n("d", "decision"), n("b", "action"), n("z", "action")];
+    expect(breaks(doc([t, d, b, z], [flow("t", "d"), flow("d", "b", "sí"), flow("b", "t"), flow("d", "z", "no")])).size).toBe(0);
+  });
+  it("takes the other branch out of the right corner, half a BACK_GAP out, down half way, back and into its node", () => {
+    expect(breakSide(at(k, 100, 150, 100, 40), at(g, 110, 240, 80, 30))).toEqual([
+      { x: 200, y: 170 }, { x: 200 + BACK_GAP / 2, y: 170 }, { x: 200 + BACK_GAP / 2, y: 215 }, { x: 150, y: 215 }, { x: 150, y: 240 },
+    ]);
+  });
+  it("draws the break from the bottom vertex, a short drop, then left, and its decision's other branch by breakSide", () => {
+    const { placed, routes } = scene();
+    exitRoutes(ir, placed, routes);
+    const brk = routes.get(2)!.points;
+    expect(brk.slice(0, 2)).toEqual([{ x: 150, y: 190 }, { x: 150, y: 198 }]);
+    expect(brk[2].y).toBe(198);
+    expect(brk[2].x).toBeLessThan(100);
+    expect(routes.get(2)!.label).toBeDefined();
+    expect(routes.get(3)!.points).toEqual(breakSide(placed[2], placed[3]));
+  });
+  it("keeps both as they were when the other branch would run into a node", () => {
+    const o = n("o", "action");
+    const { placed, routes } = scene();
+    placed.push(at(o, 205, 195, 10, 10));
+    const before = JSON.stringify([routes.get(2), routes.get(3)]);
+    exitRoutes(doc([...ir.nodes, o], ir.edges), placed, routes);
+    expect(JSON.stringify([routes.get(2), routes.get(3)])).toBe(before);
+  });
+  it("takes a break out of a partition's drawing from its bottom vertex, a short drop, then the left channel", () => {
+    const q = at(k, 100, 0, 100, 40);
+    const bounds = { left: 90, right: 210, top: 0, bottom: 120 };
+    const placed = [q, at(g, 110, 80, 80, 30)];
+    expect(borderPiece(placed, [], "k", true, bounds, true)).toEqual([{ x: 150, y: 40 }, { x: 150, y: 48 }, { x: 90 - BACK_GAP, y: 48 }, { x: 90 - BACK_GAP, y: 120 }]);
+    // not a break: out of the side, as before
+    expect(borderPiece(placed, [], "k", true, bounds)[0]).toEqual({ x: 100, y: 20 });
   });
 });
 

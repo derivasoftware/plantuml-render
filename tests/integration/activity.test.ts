@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { flowLayout, layout, loopExits, renderSvg, routesCross, segmentCrosses } from "../../src/render/engine.js";
+import { breaks, flowLayout, layout, loopExits, renderSvg, routesCross, segmentCrosses } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
@@ -452,9 +452,13 @@ describe("a loop's way back (PUML-141)", () => {
       const svg = await renderSvg(ir);
       const all = ir.edges.map((e, i) => ({ i, e, p: pts(edgePath(svg, e.from, e.to)) })).filter(({ e }) => e.kind === "flow");
       const exits = loopExits(ir).flatMap((l) => l.exits);
+      const broke = breaks(ir);
       for (const i of exits) {
         const exit = all.find((a) => a.i === i)!;
-        if (left.has(name)) expect(exit.p[1].x, `${name}: ${exit.e.from}>${exit.e.to} leaves to the left`).toBeLessThan(exit.p[0].x);
+        // a break drops from its decision's bottom vertex first, then goes left (PUML-162)
+        const turn = broke.has(i) ? 2 : 1;
+        if (broke.has(i)) expect(exit.p[1].x, `${name}: ${exit.e.from}>${exit.e.to} drops first`).toBe(exit.p[0].x);
+        if (left.has(name)) expect(exit.p[turn].x, `${name}: ${exit.e.from}>${exit.e.to} leaves to the left`).toBeLessThan(exit.p[0].x);
         for (const other of all)
           if (other !== exit) expect(routesCross(exit.p, other.p), `${name}: ${exit.e.from}>${exit.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
       }
@@ -574,8 +578,10 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
     const brk = ir.edges.find((e) => e.from === roto.id && !inside.has(e.to))!;
     const p = pts(edgePath(svg, brk.from, brk.to));
     const d = placed.find((q) => q.node.id === roto.id)!;
-    expect(p[0].y, "leaves from the diamond's side").toBe(Math.round(d.y + d.h / 2));
-    expect(p[1].x).toBeLessThan(p[0].x);
+    // from the diamond's bottom vertex, a short drop, then left, as PlantUML draws a break (PUML-162)
+    expect(p[0], "leaves from the diamond's bottom vertex").toEqual({ x: Math.round(d.x + d.w / 2), y: d.y + d.h });
+    expect(p[1].x).toBe(p[0].x);
+    expect(p[2].x).toBeLessThan(p[0].x);
     const leaves = placed.filter((q) => q.node.kind !== "container" && q.node.id !== brk.from && q.node.id !== brk.to);
     for (let i = 1; i < p.length; i++) expect(segmentCrosses(leaves, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y, []), `segment ${i}`).toBe(false);
     // another way into the same merge meets the break on the merge's bar (PUML-140), which both run along: compare
@@ -1006,4 +1012,32 @@ describe("an if moved onto its loop's column, room made for it (PUML-161)", () =
       for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
     }
   });
+});
+
+describe("a break's decision (PUML-162)", () => {
+  const check = async (name: string, decision: string, other: string) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const d = by(decision);
+    const u = by(other);
+    const brk = routes.get([...breaks(ir)][0])!.points;
+    expect(brk[0], "the break from the bottom vertex").toEqual({ x: Math.round(d.x + d.w / 2), y: d.y + d.h });
+    expect(brk[1].x, "a short drop").toBe(brk[0].x);
+    const side = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === u.node.id))!.points;
+    expect(side[0], "the other branch from the right corner").toEqual({ x: d.x + d.w, y: Math.round(d.y + d.h / 2) });
+    expect(side.at(-1), "into its node's top middle").toEqual({ x: Math.round(u.x + u.w / 2), y: u.y });
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a repeat (08)", () => check("08-repeat-break", "¿Fin de fichero?", "Procesar línea"));
+  it("takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a while's partition (23)", () => check("23-break-in-partition", "¿Roto?", "Guardar"));
 });
