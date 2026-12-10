@@ -3,10 +3,11 @@ verification:
   req_id: REQ-00024-1
   title: Layout tests draw a split as thin lines, an arrow in the colour it names, and branch labels at their decision
   description: >
-    Corpus 13's split opens and closes at two 2-pixel lines its branches leave and meet; corpus 20's red arrow is drawn red with a red arrowhead of its own while the others keep the theme's colour; in corpus 01 each branch label sits nearer its diamond than the node it leads to (PUML-133).
+    Corpus 13's split opens and closes at two 2-pixel lines its branches leave and meet; corpus 20's red arrow is drawn red with a red arrowhead of its own while the others keep the theme's colour; in corpus 01 each branch label sits nearer its diamond than the node it leads to (PUML-133); in corpus 20 a straight arrow's label sits on its right, just beside the line (PUML-142).
   method: test
   test_ids:
     - tests/integration/activity.test.ts::draws a split as two thin lines in the edge colour, the branches leaving one and meeting at the other
     - tests/integration/activity.test.ts::draws an arrow and its arrowhead in the colour the arrow names, the others in the theme's
     - tests/integration/activity.test.ts::puts a branch's label where it leaves its decision, nearer the diamond than the node it leads to
+    - tests/integration/activity.test.ts::puts a straight arrow's label on its right, just beside the line
   status: DRAFT

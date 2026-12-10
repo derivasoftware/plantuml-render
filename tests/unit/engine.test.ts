@@ -517,6 +517,11 @@ describe("acrossRoute", () => {
     expect(route?.label).toMatchObject({ y: 66 });
   });
 
+  it("runs straight at the target's middle when the middles differ only by rounding, with no one-pixel jog", () => {
+    const route = acrossRoute([box("a", 10, 50, 60, 41), box("b", 120, 50, 80, 43)], { from: "a", to: "b", kind: "flow" });
+    expect(route?.points).toEqual([{ x: 70, y: 72 }, { x: 120, y: 72 }]);
+  });
+
   it("leaves an edge whose ends were not placed to the caller", () => {
     expect(acrossRoute([box("a", 0, 0, 10, 10)], { from: "a", to: "gone", kind: "flow" })).toBeUndefined();
   });

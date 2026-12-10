@@ -97,6 +97,8 @@ describe("relations that differ only in what they say", () => {
     expect(x).toBeGreaterThanOrEqual(vx);
     expect(y).toBeGreaterThanOrEqual(vy);
     expect(y + 19 * 14).toBeLessThanOrEqual(vy + vh);
-    expect(x + 14 * 7).toBeLessThanOrEqual(vx + vw);
+    // its longest line, at 7 per character, ends inside: the label sits on its edge's right since PUML-142
+    const longest = Math.max(...[...svg.matchAll(/<tspan[^>]*>([^<]*)</g)].map((m) => m[1].length));
+    expect(x + longest * 7).toBeLessThanOrEqual(vx + vw);
   });
 });

@@ -125,7 +125,15 @@ export function activityToIr(root: Node): RenderIr {
   };
   const statementsOf = (node: Node) => node.namedChildren.filter((c) => !["condition", "branch_label", "action_text", "identifier", "string", "color", "fork_label", "lane_text"].includes(c.type));
 
+  // a floating note's block that no `end note` closes ends at the next
+  // statement, or at the diagram's end, with the lines it has (PUML-142)
+  const closeFloating = (): void => {
+    if (floating && floating.lines.length) note(floating.lines, floating.side, false);
+    floating = undefined;
+  };
   const visit = (node: Node): void => {
+    const endsNote = node.type === "activity_control" && /^end\s*note$/i.test(node.text.trim());
+    if (floating && node.type !== "raw_line" && node.type !== "diagram" && !endsNote) closeFloating();
     switch (node.type) {
       case "diagram": {
         const name = node.childForFieldName("name");
@@ -337,5 +345,6 @@ export function activityToIr(root: Node): RenderIr {
   };
 
   visit(root.namedChildren.find((c) => c.type === "diagram") ?? root);
+  closeFloating();
   return { ir: 1, title, nodes, edges };
 }

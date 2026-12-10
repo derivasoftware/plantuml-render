@@ -514,3 +514,16 @@ describe("activity split, arrow colour and branch labels (PUML-133)", () => {
     }
   });
 });
+
+describe("follow-ups of !76 and !79 (PUML-142)", () => {
+  it("puts a straight arrow's label on its right, just beside the line", async () => {
+    const ir = await pumlToIr(readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "20-arrow-labels.puml"), "utf8"));
+    const svg = await renderSvg(ir);
+    for (const edge of ir.edges.filter((e) => e.label)) {
+      const line = new RegExp(`data-from="${edge.from}" data-to="${edge.to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="M(-?[\\d.]+),`).exec(svg)!;
+      const lx = Number(new RegExp(`<text class="pr-edge-label" x="(-?[\\d.]+)" y="-?[\\d.]+">${edge.label}<`).exec(svg)![1]);
+      expect(lx - Number(line[1]), edge.label).toBeGreaterThan(0);
+      expect(lx - Number(line[1]), edge.label).toBeLessThan(20);
+    }
+  });
+});
