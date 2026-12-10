@@ -60,7 +60,8 @@ const CLASS_ONLY = new Set(["class_declaration", "interface_declaration", "enum_
 
 /** A diagram is a sequence diagram when it declares participants or
  * frames, or when it is made of messages alone: relations whose every arrow
- * is a message arrow, with nothing a class diagram declares. That is the
+ * is a message arrow between names the grammar reads whole, with nothing a
+ * class diagram declares. That is the
  * inference PlantUML itself makes; participants are then declared by use
  * (PUML-136). */
 export function isSequence(root: Node): boolean {
@@ -78,7 +79,8 @@ export function isSequence(root: Node): boolean {
     relations.length > 0 &&
     relations.every((r) => {
       const op = r.childForFieldName("operator")?.text.trim() ?? "";
-      return MESSAGE_ARROW.test(op) && /[<>\\/]/.test(op);
+      // a relation the grammar only half reads (a use case's "(Login)") is not a message (w2:p23 on !83)
+      return MESSAGE_ARROW.test(op) && /[<>\\/]/.test(op) && !r.namedChildren.some((c) => c.type === "ERROR");
     })
   );
 }
