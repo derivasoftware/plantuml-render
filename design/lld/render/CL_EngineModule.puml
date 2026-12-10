@@ -90,6 +90,9 @@ namespace render.engine {
   class spanBars <<function>> {
     + spanBars()
   }
+  class cornerLevel <<function>> {
+    + cornerLevel()
+  }
   class onAxis <<function>> {
     + onAxis()
   }

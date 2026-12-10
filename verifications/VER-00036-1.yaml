@@ -46,4 +46,6 @@ verification:
     - tests/integration/activity.test.ts::takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a while's partition (23)
     - tests/integration/activity.test.ts::drops 19's ¿Fallo? 'no' from its bottom vertex straight into the join, crossing nothing
     - tests/integration/activity.test.ts::keeps 23's break label clear of its decision's other branch
+    - tests/integration/activity.test.ts::takes ¿Bloqueada?'s 'no' level to Hacer's centre, then straight down, crossing nothing (10)
+    - tests/integration/activity.test.ts::takes ¿A?'s 'no' level to Hacer B's centre, then straight down, crossing nothing (19)
   status: DRAFT

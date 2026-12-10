@@ -1073,3 +1073,28 @@ describe("a decision's way into a join, and a break's label (PUML-163)", () => {
     expect(side[2].y - label.y, "level piece below the label").toBeGreaterThanOrEqual(6);
   });
 });
+
+describe("an if's side-corner branch (PUML-164)", () => {
+  const check = async (name: string, decision: string, node: string) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const d = placed.find((q) => q.node.label === decision)!;
+    const u = placed.find((q) => q.node.label === node)!;
+    const cy = Math.round(d.y + d.h / 2);
+    const ux = Math.round(u.x + u.w / 2);
+    const no = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === u.node.id))!.points;
+    expect(no, "level to the node's centre, then straight down").toEqual([{ x: d.x + d.w, y: cy }, { x: ux, y: cy }, { x: ux, y: u.y }]);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("takes ¿Bloqueada?'s 'no' level to Hacer's centre, then straight down, crossing nothing (10)", () => check("10-while-nested-if", "¿Bloqueada?", "Hacer"));
+  it("takes ¿A?'s 'no' level to Hacer B's centre, then straight down, crossing nothing (19)", () => check("19-nested", "¿A?", "Hacer B"));
+});
