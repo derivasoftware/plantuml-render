@@ -22,6 +22,10 @@ workflow:
   - git config --file "$GIT_CONFIG_GLOBAL"
     url."https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/deriva/plantuml/".insteadOf
     "https://github.com/derivasoftware/"
+  # the grammar is pinned on GitLab (PUML-134; the Owner's rule: GitLab builds take the fleet from GitLab)
+  - git config --file "$GIT_CONFIG_GLOBAL" --add
+    url."https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/deriva/plantuml/".insteadOf
+    "https://${CI_SERVER_HOST}/deriva/plantuml/"
 
 test:
   stage: test
