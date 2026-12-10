@@ -516,11 +516,29 @@ export function toElk(ir: RenderIr, fixed: Fixed = {}): ElkGraph {
     pin(ownerOf(e.to), level);
   });
   const edgeHome = new Map<number, string>();
+  // an if's or a switch's outer branches leave from the diamond's side corners (PUML-148)
+  // With ports fixed, every edge of the diamond needs one: what comes in arrives at its top vertex, the middle
+  // branches leave its bottom one.
+  const corners = branchCorners(ir);
+  const cornerEnd = new Map<number, { from?: string; to?: string }>();
+  for (const id of new Set([...corners.keys()].map((i) => ir.edges[i].from))) {
+    const d = elkNodes.get(id);
+    if (!d) continue;
+    const w = d.width ?? 0;
+    const h = d.height ?? 0;
+    const port = (name: string, x: number, y: number) => ({ id: `${id}\u0000${name}`, x, y, width: 0, height: 0 });
+    d.ports = [port("north", w / 2, 0), port("south", w / 2, h), port("west", 0, h / 2), port("east", w, h / 2)];
+    d.layoutOptions = { ...d.layoutOptions, "elk.portConstraints": "FIXED_POS" };
+    ir.edges.forEach((e, i) => {
+      if (e.to === id) cornerEnd.set(i, { ...cornerEnd.get(i), to: `${id}\u0000north` });
+      if (e.from === id) cornerEnd.set(i, { ...cornerEnd.get(i), from: `${id}\u0000${corners.get(i) ?? "south"}` });
+    });
+  }
   const elkEdge = (i: number): ElkExtendedEdge => {
     const edge = ir.edges[i];
     const up = UPWARD.has(edge.kind) || wayBack(ir, edge);
-    const from = fixed.ends?.get(i)?.from ?? edge.from;
-    const to = fixed.ends?.get(i)?.to ?? edge.to;
+    const from = fixed.ends?.get(i)?.from ?? cornerEnd.get(i)?.from ?? edge.from;
+    const to = fixed.ends?.get(i)?.to ?? cornerEnd.get(i)?.to ?? edge.to;
     return {
       id: `e${i}`,
       sources: [up ? to : from],
@@ -920,6 +938,43 @@ export function borderPiece(
   return clear(right) ? right : left;
 }
 
+/** The branches of an if or a switch that leave from a side corner of its
+ * diamond, by edge index: the first written goes left, the last right, as
+ * PlantUML draws them (PUML-148); the ones between leave from the bottom.
+ * An if with no else keeps its branch with actions at the bottom, on the
+ * axis, and sends the empty one (straight to the merge) out of the right
+ * corner (w2:pC, code-f3 on !90).
+ * A loop's decision (a way back in or out, or a branch straight to a way
+ * back's source, as a repeat with backward), a decision with a branch that
+ * leaves a loop (a break), and a decision in an elseif row keep their own
+ * sides (PUML-141/144, PUML-131). */
+export function branchCorners(ir: RenderIr): Map<number, "west" | "east"> {
+  const out = new Map<number, "west" | "east">();
+  let index = emitted.get(ir);
+  if (!index) emitted.set(ir, (index = new Map(ir.nodes.map((n, i) => [n.id, i]))));
+  const at = index;
+  const exits = new Set(loopExits(ir).flatMap((l) => l.exits));
+  const inRow = new Set(ir.nodes.flatMap((n) => [n.beside, n.before].filter((x): x is string => !!x).concat(n.beside || n.before ? [n.id] : [])));
+  const backs = ir.edges.filter((e) => e.kind === "flow" && (at.get(e.to) ?? 0) < (at.get(e.from) ?? 0));
+  for (const d of ir.nodes) {
+    if (d.kind !== "decision" || d.classifier === "merge" || inRow.has(d.id)) continue;
+    const closes = backs.some((b) => b.from === d.id || b.to === d.id || ir.edges.some((e) => e.from === d.id && e.to === b.from));
+    if (closes) continue;
+    const branches = ir.edges.flatMap((e, i) => (e.from === d.id && e.kind === "flow" ? [i] : []));
+    if (branches.some((i) => exits.has(i))) continue;
+    if (branches.length < 2) continue;
+    // an if with no else: the branch with actions stays on the axis, the empty one goes round by the right corner
+    const empty = branches.filter((i) => ir.nodes[at.get(ir.edges[i].to) ?? -1]?.classifier === "merge");
+    if (branches.length === 2 && empty.length === 1) {
+      out.set(empty[0], "east");
+      continue;
+    }
+    out.set(branches[0], "west");
+    out.set(branches[branches.length - 1], "east");
+  }
+  return out;
+}
+
 /** Each node's place in emission order, built once per IR. */
 const emitted = new WeakMap<RenderIr, Map<string, number>>();
 
@@ -1000,6 +1055,15 @@ export async function layout(ir: RenderIr, fixed: Fixed = {}): Promise<{ placed:
   for (const i of across) {
     const route = acrossRoute(placed, ir.edges[i]);
     if (route) routes.set(i, route);
+  }
+  // a branch leaving a side corner carries its label above the line, outside the corner (PUML-133's rule, PUML-148)
+  for (const i of branchCorners(ir).keys()) {
+    const r = routes.get(i);
+    const text = ir.edges[i].label;
+    if (!r || !text || r.points.length < 2) continue;
+    const [first, next] = r.points;
+    const w = text.length * LABEL_CHAR_W;
+    routes.set(i, { ...r, label: { x: next.x < first.x ? first.x - 4 - w : first.x + 4, y: first.y - 4, w, h: LABEL_H } });
   }
   return { placed, routes };
 }

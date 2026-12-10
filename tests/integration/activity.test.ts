@@ -595,3 +595,50 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
     }
   });
 });
+
+describe("an if's or a switch's branches (PUML-148)", () => {
+  it("leave the diamond's left and right corners, a switch's middle one its bottom, crossing nothing", async () => {
+    for (const name of ["01-if-else", "04-if-stop-branch", "05-switch", "17-detach-kill"]) {
+      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const ir = await pumlToIr(SRC);
+      const { placed, routes } = await flowLayout(ir);
+      const at = (id: string) => placed.find((q) => q.node.id === id)!;
+      const d = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+      const p = at(d.id);
+      const branches = ir.edges.flatMap((e, i) => (e.from === d.id ? [i] : []));
+      const starts = branches.map((i) => routes.get(i)!.points[0]);
+      expect(starts[0], `${name}: first branch from the left corner`).toEqual({ x: p.x, y: p.y + p.h / 2 });
+      expect(starts.at(-1), `${name}: last branch from the right corner`).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+      for (const s of starts.slice(1, -1)) expect(s, `${name}: a middle branch from the bottom`).toEqual({ x: p.x + p.w / 2, y: p.y + p.h });
+      const leaves = placed.filter((q) => q.node.kind !== "container");
+      for (const i of branches) {
+        const r = routes.get(i)!.points;
+        const e = ir.edges[i];
+        for (let k = 1; k < r.length; k++)
+          expect(segmentCrosses(leaves, r[k - 1].x, r[k - 1].y, r[k].x, r[k].y, [at(e.from), at(e.to)]), `${name}: ${e.from}>${e.to}`).toBe(false);
+        for (const [j, o] of routes) if (j !== i) expect(routesCross(r, o.points), `${name}: ${e.from}>${e.to} x ${j}`).toBe(false);
+      }
+      const labels = branches.map((i) => routes.get(i)!.label).filter((l): l is NonNullable<typeof l> => !!l);
+      for (const a of labels)
+        for (const b of labels)
+          if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y <= b.y - b.h || b.y <= a.y - a.h, `${name}: labels apart`).toBe(true);
+    }
+  });
+});
+
+describe("an if with no else (PUML-148, w2:pC and code-f3 on !90)", () => {
+  it("keeps the branch with actions below the decision and takes the empty one out of the right corner", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "03-if-no-else.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const d = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+    const p = at(d.id);
+    const merge = ir.nodes.find((n) => n.classifier === "merge")!;
+    const [full, empty] = ir.edges.flatMap((e, i) => (e.from === d.id ? [i] : [])).sort((a, b) => Number(ir.edges[a].to === merge.id) - Number(ir.edges[b].to === merge.id));
+    expect(routes.get(full)!.points[0]).toEqual({ x: p.x + p.w / 2, y: p.y + p.h });
+    expect(routes.get(empty)!.points[0]).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+    const guardar = at(ir.edges[full].to);
+    expect(Math.abs(guardar.x + guardar.w / 2 - (p.x + p.w / 2)), "Guardar on the decision's axis").toBeLessThanOrEqual(2);
+  });
+});

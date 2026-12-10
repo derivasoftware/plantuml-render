@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +35,7 @@ import {
   wayBack,
   flowLayout,
   borderPiece,
+  branchCorners,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1754,5 +1755,36 @@ describe("borderPiece", () => {
       { x: -BACK_GAP, y: 130 },
       { x: 30, y: 130 },
     ]);
+  });
+});
+
+describe("branchCorners", () => {
+  const dec = (id: string, extra: Partial<IrNode> = {}): IrNode => ({ id, kind: "decision", label: `${id}?`, ...extra });
+  const act = (id: string): IrNode => ({ id, kind: "action", label: id });
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  it("sends an if's first branch to the left corner and its last to the right (PUML-148)", () => {
+    expect(branchCorners(doc([dec("d"), act("a"), act("b")], [flow("d", "a"), flow("d", "b")]))).toEqual(new Map([[0, "west"], [1, "east"]]));
+  });
+  it("keeps an if with no else on its axis: the empty branch takes the right corner, the other the bottom", () => {
+    const ir = doc([dec("d"), act("a"), dec("m", { classifier: "merge" })], [flow("d", "a"), flow("d", "m"), flow("a", "m")]);
+    expect(branchCorners(ir)).toEqual(new Map([[1, "east"]]));
+  });
+  it("leaves a switch's middle branches at the bottom", () => {
+    const ir = doc([dec("d"), act("a"), act("b"), act("c")], [flow("d", "a"), flow("d", "b"), flow("d", "c")]);
+    expect(branchCorners(ir)).toEqual(new Map([[0, "west"], [2, "east"]]));
+  });
+  it("leaves a loop's decision, a decision with a break and an elseif row to their own rules", () => {
+    // a while: the way back comes into the decision
+    expect(branchCorners(doc([dec("w"), act("a"), act("b")], [flow("w", "a"), flow("w", "b"), flow("a", "w")])).size).toBe(0);
+    // a repeat with backward: a branch leads straight to the way back's source
+    expect(branchCorners(doc([act("s"), dec("r"), act("k"), act("g")], [flow("s", "r"), flow("r", "k"), flow("r", "g"), flow("k", "s")])).size).toBe(0);
+    // a break: an if inside a while whose branch leaves the loop
+    const brk = doc([act("s"), dec("w"), dec("i"), act("a"), act("z")], [flow("s", "w"), flow("w", "i"), flow("i", "a"), flow("a", "w"), flow("i", "z"), flow("w", "z")]);
+    expect(branchCorners(brk).has(2)).toBe(false);
+    expect(branchCorners(brk).has(4)).toBe(false);
+    // a row: the decision has a mate beside it
+    expect(branchCorners(doc([dec("x"), dec("y", { beside: "x" }), act("a"), act("b")], [flow("x", "a"), flow("x", "y"), flow("y", "b")])).size).toBe(0);
+    // a single branch
+    expect(branchCorners(doc([dec("d"), act("a")], [flow("d", "a")])).size).toBe(0);
   });
 });
