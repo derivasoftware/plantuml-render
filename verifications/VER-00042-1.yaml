@@ -1,0 +1,15 @@
+verification:
+  id: VER-00042-1
+  req_id: REQ-00031-1
+  title: Every drawing, a state machine's terminals included, is well-formed XML
+  description: >
+    A state machine's start and end are drawn with ids XML allows ([*]start, [*]end), and every
+    PlantUML file the repository keeps (the activity and state corpus and the repository's own
+    design diagrams) renders to a document with no character XML forbids, every attribute
+    quoted, every entity known and every element closed in order (PUML-137).
+  method: test
+  test_ids:
+    - tests/integration/well-formed.test.ts::draws every PlantUML file of the repository as well-formed XML
+    - tests/integration/well-formed.test.ts::tells a document that XML refuses
+    - tests/integration/state.test.ts::draws states, composites and the two terminals
+  status: DRAFT

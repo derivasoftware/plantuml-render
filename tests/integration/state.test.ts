@@ -18,19 +18,17 @@ Idle --> Mant [[{solo con la llave puesta}]]
 @enduml
 `;
 
-const id = (s: string) => s.replace(/\u0000/g, "#");
-
 describe("a state machine from PlantUML", () => {
   it("draws states, composites and the two terminals", async () => {
     const ir = await pumlToIr(MACHINE);
-    const kinds = new Map(ir.nodes.map((n) => [id(n.id), n.kind]));
-    expect(kinds.get("#start")).toBe("start");
+    const kinds = new Map(ir.nodes.map((n) => [n.id, n.kind]));
+    expect(kinds.get("[*]start")).toBe("start");
     expect(kinds.get("Idle")).toBe("action");
     // A composite holds its own machine, terminals included.
     expect(kinds.get("Running")).toBe("container");
-    expect(kinds.get("Running.#start")).toBe("start");
+    expect(kinds.get("Running.[*]start")).toBe("start");
     expect(kinds.get("Running.Warming")).toBe("action");
-    expect(kinds.get("Running.#end")).toBe("end");
+    expect(kinds.get("Running.[*]end")).toBe("end");
   });
 
   it("declares a state by using it, and lets a later declaration say more", async () => {

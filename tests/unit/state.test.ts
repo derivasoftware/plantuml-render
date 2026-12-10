@@ -26,8 +26,8 @@ const fake = (type: string, namedChildren: CstNode[] = [], text = ""): CstNode =
 });
 const textNode = (text: string) => fake("label", [], text);
 
-const START = "\u0000start";
-const END = "\u0000end";
+const START = "[*]start";
+const END = "[*]end";
 
 describe("strip", () => {
   it("removes the surrounding quotes", () => {
