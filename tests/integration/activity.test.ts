@@ -1173,3 +1173,28 @@ describe("a split's line ends at its outer branches (PUML-167)", () => {
     }
   });
 });
+
+describe("a fork's way in lands on the bar's centre (PUML-168)", () => {
+  it("lands 17's way from Seguir on the fork bar's centre, crossing nothing", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "17-detach-kill.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const bars = placed.filter((q) => q.node.kind === "bar");
+    const flowsOf = (pick: (e: (typeof ir.edges)[number]) => string, id: string) => ir.edges.flatMap((e, i) => (e.kind === "flow" && pick(e) === id ? [i] : []));
+    const fork = bars.find((b) => flowsOf((e) => e.from, b.node.id).length > 1 && flowsOf((e) => e.to, b.node.id).length === 1)!;
+    const pts = routes.get(flowsOf((e) => e.to, fork.node.id)[0])!.points;
+    const [p0, p1] = pts.slice(-2);
+    const cx = fork.x + fork.w / 2;
+    expect(Math.abs(p1.x - cx), "lands at the bar's centre").toBeLessThanOrEqual(1);
+    expect(p0.x, "the last piece vertical").toBe(p1.x);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});

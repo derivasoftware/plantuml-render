@@ -96,6 +96,9 @@ namespace render.engine {
   class barAxis <<function>> {
     + barAxis()
   }
+  class barLanding <<function>> {
+    + barLanding()
+  }
   class mergeToMiddle <<function>> {
     + mergeToMiddle()
   }
