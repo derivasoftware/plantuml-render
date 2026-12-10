@@ -946,12 +946,30 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
         joined = [...dropped, ...onLevel];
       }
     }
+    // else a refused branch whose own route comes down into the corner past the bar's height is cut there and runs
+    // along the bar, the bar staying 18 px above the diamond
+    if (refused.length && bar === top - JOIN_GAP) {
+      const cut = refused.flatMap((j): Joined[] => {
+        const pts = j.route.points;
+        const n = pts.length;
+        if (n < 3 || pts[n - 2].x !== pts[n - 1].x || pts[n - 2].y + JOIN_DROP > bar) return [];
+        const points = [...pts.slice(0, n - 1), { x: pts[n - 1].x, y: bar }];
+        return fits([points[points.length - 1], { x: cx, y: bar }], j.source) ? [{ j, points, near: pts[n - 1].x, own: true }] : [];
+      });
+      if (joined.length + cut.length >= 2 && cut.length) joined = [...joined, ...cut];
+    }
     if (joined.length < 2) continue;
     const carrier = joined.reduce((a, b) => (Math.abs(b.near - cx) < Math.abs(a.near - cx) ? b : a));
     // a carrier a few pixels off the diamond's middle leaves its node that much aside, under the corner, and goes
     // straight in: no jog on the bar, the arrow on the corner (w2:pC on !77)
     if (carrier.points.length === 2 && Math.abs(carrier.points[0].x - cx) <= JOIN_SNAP)
       carrier.points = [{ x: cx, y: carrier.points[0].y }, { x: cx, y: bar }];
+    // a carrier on its own route that far off the middle moves its last way down under the corner
+    else if (carrier.own && Math.abs(carrier.near - cx) <= JOIN_SNAP) {
+      const n = carrier.points.length;
+      if (n >= 3 && carrier.points[n - 2].x === carrier.points[n - 1].x)
+        carrier.points = [...carrier.points.slice(0, n - 2), { x: cx, y: carrier.points[n - 2].y }, { x: cx, y: bar }];
+    }
     for (const k of joined) {
       const last = k.points[k.points.length - 1];
       const points = last.x === cx ? [...k.points] : [...k.points, { x: cx, y: bar }];

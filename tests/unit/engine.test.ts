@@ -1446,6 +1446,18 @@ describe("joinAtMerges", () => {
     expect(routes.get(1)?.label).toEqual(own.label); // its own route, its own label
   });
 
+  it("cuts a refused branch whose own route comes down into the corner past the bar, and runs it along the bar", () => {
+    // c's drop at x 350 is blocked; its route ends with a long way down at x 203 into the corner
+    const wall = { node: { id: "w", kind: "action" as const, label: "w" }, x: 330, y: 250, w: 40, h: 10 };
+    const own = { points: [{ x: 350, y: 240 }, { x: 350, y: 245 }, { x: 203, y: 245 }, { x: 203, y: 300 }] };
+    const routes = new Map([[0, into(50)], [1, own]]);
+    joinAtMerges(ir(["a", "c"]), [action("a", 50), action("c", 350), wall, merge], routes);
+    expect(routes.get(0)?.points).toEqual([{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }]);
+    // the carrier, 3 px off the middle: its way down moves under the corner
+    expect(routes.get(1)?.points).toEqual([{ x: 350, y: 240 }, { x: 350, y: 245 }, { x: 200, y: 245 }, { x: 200, y: bar }, { x: 200, y: 300 }]);
+    expect([routes.get(0)?.head, routes.get(1)?.head]).toEqual([false, true]);
+  });
+
   it("leaves a merge with no room above it for the bar as it was", () => {
     const close = { ...merge, y: 245 }; // the branches' nodes end at 240
     const routes = new Map([[0, { points: [{ x: 50, y: 240 }, { x: 200, y: 245 }] }], [1, { points: [{ x: 350, y: 240 }, { x: 200, y: 245 }] }]]);
