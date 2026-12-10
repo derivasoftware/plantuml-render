@@ -1389,7 +1389,9 @@ export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: num
  * way out. A run never starts at an if's or a switch's branch; onto its
  * decision it moves the whole if as one block, branches and merge, when the
  * block is closed (PUML-158): the branches keep their corners (PUML-148) and
- * each comes into the merge on its own. With part "runs", called before the loop rules,
+ * each comes into the merge on its own. A partition laid out on its own (a
+ * childless box in this level) moves as a box, the port its way in reaches
+ * coming under the decision (PUML-159). With part "runs", called before the loop rules,
  * only the runs move, and the loops' way backs and exits, drawn again after,
  * don't refuse a move. Otherwise the runs go before the merges and exits and
  * again after them, a merge's chain stopping at the next decision.
@@ -1521,8 +1523,13 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
   for (const { d, head } of heads) {
     const dp = byId.get(d);
     const hp = byId.get(head);
-    if (!dp || !hp || hp.node.parent !== dp.node.parent || hp.node.kind === "container" || hp.node.kind === "bar") continue;
-    const dx = Math.round(dp.x + dp.w / 2 - (hp.x + hp.w / 2));
+    // a partition laid out on its own (a childless box here, PUML-153) moves as a box; its insides follow it (PUML-159)
+    const box = (p: Placed) => p.node.kind === "container" && !placed.some((q) => q.node.parent === p.node.id);
+    if (!dp || !hp || hp.node.parent !== dp.node.parent || (hp.node.kind === "container" && !box(hp)) || hp.node.kind === "bar") continue;
+    // (a partition's way in comes to the port its insides line up with: that port comes under the decision)
+    const port = box(hp) ? flows.find(({ e, i }) => e.from === d && e.to === head && routes.has(i)) : undefined;
+    const ax = port ? routes.get(port.i)!.points.at(-1)!.x : hp.x + hp.w / 2;
+    const dx = Math.round(dp.x + dp.w / 2 - ax);
     if (Math.abs(dx) < 1) continue;
     // the chain: the head, then each next node with one way in and one way out, in the same container; an if's or a
     // switch's decision takes its whole block along, branches and merge (PUML-158), or nothing
@@ -1559,7 +1566,7 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
       if (into) {
         // straight down from the decision's bottom vertex when the route leaves that edge: the head now sits under it
         const cxd = Math.round(dp.x + dp.w / 2);
-        if (e.from === d && pts[0].y === dp.y + dp.h && Math.round(hp.x + dx + hp.w / 2) === cxd) {
+        if (e.from === d && pts[0].y === dp.y + dp.h && Math.round(ax + dx) === cxd) {
           next.set(i, { ...r, points: [{ x: cxd, y: pts[0].y }, { x: cxd, y: pts[n - 1].y }], label: r.label && { ...r.label, x: cxd + 6 } });
           continue;
         }
