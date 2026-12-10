@@ -717,9 +717,13 @@ describe("a join reached from a loop's decision (w2:p23 on !92)", () => {
     const p = at(more.id);
     const start = (label: string) => routes.get(ir.edges.findIndex((e) => e.from === more.id && e.label === label))!.points[0];
     const [yes, no] = [start("sí"), start("no")];
-    // the exit to the join is not pulled to the diamond's middle, and leaves its own room for the two labels
+    // the exit to the join is not pulled to the diamond's middle, and the two labels don't run together (since
+    // PUML-152 'no' leaves the left corner, the loop's exit side)
     expect(no.x, "'no' not pulled under the decision's centre").not.toBe(p.x + p.w / 2);
-    expect(Math.abs(no.x - yes.x), "'sí' and 'no' apart").toBeGreaterThanOrEqual(40);
+    const label = (l: string) => routes.get(ir.edges.findIndex((e) => e.from === more.id && e.label === l))!.label!;
+    const [ly, ln] = [label("sí"), label("no")];
+    expect(ly.x + ly.w <= ln.x || ln.x + ln.w <= ly.x || ly.y <= ln.y - ln.h || ln.y <= ly.y - ly.h, "'sí' and 'no' labels apart").toBe(true);
+    void yes;
   });
 });
 
@@ -777,6 +781,29 @@ describe("a repeat's backward action (PUML-151)", () => {
     expect(route(d, save), "'no' straight down").toHaveLength(2);
     const leaves = placed.filter((q) => q.node.kind !== "container");
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});
+
+describe("a while beside another fork branch (PUML-152)", () => {
+  it("keeps its way back on the right and its exit on the left, the other branch making room", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const more = placed.find((q) => q.node.label === "¿Más?")!;
+    const into = ir.edges.flatMap((e, i) => (e.to === more.node.id && e.kind === "flow" ? [i] : []));
+    const wayBack = into.map((i) => routes.get(i)!.points).find((p) => p.at(-1)!.y === more.y + more.h / 2)!;
+    expect(wayBack, "¿Más?'s way back comes in level at a corner").toBeDefined();
+    expect(wayBack.at(-1), "into its right corner").toEqual({ x: more.x + more.w, y: more.y + more.h / 2 });
+    const no = routes.get(ir.edges.findIndex((e) => e.from === more.node.id && e.label === "no"))!.points;
+    expect(no[0], "'no' from its left corner").toEqual({ x: more.x, y: more.y + more.h / 2 });
+    const leaves = placed.filter((q) => q.node.kind !== "container");
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)

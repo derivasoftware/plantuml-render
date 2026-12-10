@@ -1100,7 +1100,7 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
     .map((edge, index) => ({ edge, index, s: byId.get(edge.from), t: byId.get(edge.to) }))
     .filter((b): b is { edge: IrEdge; index: number; s: Placed; t: Placed } => b.edge.kind === "flow" && !!b.s && !!b.t && routes.has(b.index) && b.t.y + b.t.h <= b.s.y)
     .sort((a, b) => a.s.y - a.t.y - (b.s.y - b.t.y));
-  const taken: { x: number; y0: number; y1: number }[] = [];
+  const taken: { x: number; y0: number; y1: number; own: Set<string> }[] = [];
   for (const { edge, index, s, t } of backs) {
     const ty = Math.round(t.y + t.h / 2);
     const sx = Math.round(s.x + s.w / 2);
@@ -1140,11 +1140,14 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
       // just outside the loop's own nodes (the frontend emits them from its target to its source) and its inner
       // loops' channels: beside the loop, not outside its neighbours
       const passed = own.map(edgeOf);
-      const inner = taken.filter((c) => c.y0 < y0 && c.y1 > ty && Math.sign(c.x - into.x) === dir).map((c) => c.x + dir * (BACK_STEP - BACK_GAP));
+      // only the channels of loops inside this one (PUML-152: a loop beside it, in another fork branch, is not)
+      const inner = taken
+        .filter((c) => c.y0 < y0 && c.y1 > ty && Math.sign(c.x - into.x) === dir && [...c.own].every((id) => mine.has(id)))
+        .map((c) => c.x + dir * (BACK_STEP - BACK_GAP));
       const x = far(edgeOf(s), into.x, ...passed, ...inner) + dir * BACK_GAP;
       const points = [...start, { x, y: y0 }, { x, y: ty }, into];
       if (!clear(points)) continue;
-      taken.push({ x, y0: ty, y1: y0 });
+      taken.push({ x, y0: ty, y1: y0, own: mine });
       set(points);
       break;
     }
@@ -1278,11 +1281,15 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
 /**
  * A loop's exits down its left, then its way back up a side (PUML-141, PUML-144).
  * A loop whose way back finds no side once its exits run down the left (19: the
- * other fork branch takes the right) keeps its exits as the layout drew them,
- * and its way back takes the left as before.
+ * other fork branch takes the right) first gets room there: a gutter just
+ * right of it, everything beyond moved right by what its channel needs, a bar
+ * or box across the gutter stretched over it (PUML-152). The gutter is kept
+ * only when the loop's way back then comes in from the side; otherwise it is
+ * undone, and the loop keeps its exits as the layout drew them, its way back
+ * taking the left as before.
  */
 export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
-  const before = [...routes].map(([i, r]) => [i, { ...r, points: [...r.points] }] as const);
+  let before = [...routes].map(([i, r]) => [i, { ...r, points: [...r.points] }] as const);
   const run = (skip: Set<number>) => {
     routes.clear();
     for (const [i, r] of before) routes.set(i, { ...r, points: [...r.points] });
@@ -1294,7 +1301,33 @@ export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
     const p = routes.get(i)?.points ?? [];
     return p.length >= 2 && p[p.length - 2].y === p[p.length - 1].y;
   };
-  const stuck = loopExits(ir).filter((l) => l.exits.length && routes.has(l.back) && !fromSide(l.back)).map((l) => l.back);
+  const stuckLoops = () => loopExits(ir).filter((l) => l.exits.length && routes.has(l.back) && !fromSide(l.back));
+  // a loop whose right is taken by what stands beside it (19: the other fork branch) gets room there first: a gutter
+  // right of the loop, everything beyond it moved right (PUML-152); kept only when the loop then finds its sides
+  for (const l of stuckLoops()) {
+    const own = solid(placed).filter((p) => l.own.has(p.node.id));
+    if (!own.length) continue;
+    const x0 = Math.max(...own.map((p) => p.x + p.w));
+    const ys = [Math.min(...own.map((p) => p.y)), Math.max(...own.map((p) => p.y + p.h))];
+    const beyond = solid(placed).filter((p) => p.x >= x0 && p.y < ys[1] && p.y + p.h > ys[0]);
+    if (!beyond.length) continue;
+    const gap = Math.ceil(x0 + 2 * BACK_GAP - Math.min(...beyond.map((p) => p.x)));
+    if (gap <= 0) continue;
+    const saved = placed.map((p) => ({ x: p.x, w: p.w }));
+    const savedBefore = before;
+    const shift = (x: number) => (x >= x0 ? x + gap : x);
+    for (const p of placed) {
+      if (p.x >= x0) p.x += gap;
+      else if (p.x + p.w > x0) p.w += gap; // a bar or a box across the gutter stretches over it
+    }
+    before = before.map(([i, r]) => [i, { ...r, points: r.points.map((q) => ({ x: shift(q.x), y: q.y })), label: r.label && { ...r.label, x: shift(r.label.x) } }] as const);
+    run(new Set());
+    if (fromSide(l.back)) continue;
+    placed.forEach((p, k) => Object.assign(p, saved[k]));
+    before = savedBefore;
+    run(new Set());
+  }
+  const stuck = stuckLoops().map((l) => l.back);
   if (stuck.length) run(new Set(stuck));
 }
 
@@ -1536,6 +1569,9 @@ export function backwardBeside(ir: RenderIr, placed: Placed[], routes: Map<numbe
     // a while's body leads back to its own decision; a backward action leads back to the repeat's top
     if (!d || d.node.kind !== "decision" || way.to === d.node.id || (order.get(d.node.id) ?? 0) > (order.get(b.node.id) ?? 0)) continue;
     const loop = placed.filter((p) => own.has(p.node.id) && p !== b && p.node.kind !== "container");
+    // nothing else in the loop to sit beside: not reached today, the decision being one of the loop's own and
+    // placed, but Math.max of nothing is -Infinity (w2:pC on !94)
+    if (loop.length === 0) continue;
     const right = Math.max(...loop.map((p) => p.x + p.w));
     const ey = Math.round(entry.y + entry.h / 2);
     const dy = Math.round(d.y + d.h / 2);
@@ -1553,7 +1589,10 @@ export function backwardBeside(ir: RenderIr, placed: Placed[], routes: Map<numbe
     const label = ins[0].e.label;
     const w = (label?.length ?? 0) * LABEL_CHAR_W;
     routes.set(ins[0].i, { ...routes.get(ins[0].i)!, points: into, label: label ? { x: d.x + d.w + 4, y: dy - 4, w, h: LABEL_H } : undefined });
-    routes.set(back, { ...routes.get(back)!, points: up, label: undefined });
+    // the way back keeps its label, beside its first point as loopBackRoutes puts it (w2:p23 on !94)
+    const text = way.label;
+    const wb = (text?.length ?? 0) * LABEL_CHAR_W;
+    routes.set(back, { ...routes.get(back)!, points: up, label: text ? { x: bx + 4, y: moved.y - 4, w: wb, h: LABEL_H } : undefined });
   }
 }
 

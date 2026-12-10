@@ -27,4 +27,5 @@ verification:
     - tests/integration/activity.test.ts::keeps the decision's exit out of its own side, not beside its other branch
     - tests/integration/activity.test.ts::brings its way back into the decision's right corner and takes 'no' down the left, round the partition
     - tests/integration/activity.test.ts::sits right of the loop between its top and its condition, on the way back, and what follows comes under the condition
+    - tests/integration/activity.test.ts::keeps its way back on the right and its exit on the left, the other branch making room
   status: DRAFT
