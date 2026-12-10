@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { renderSvg } from "../../src/render/engine.js";
+import { layout, renderSvg } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 
 const MACHINE = `@startuml maquina
@@ -103,5 +103,29 @@ state R {
 
   it("says nothing when there is nothing to say", async () => {
     expect((await pumlToIr(MACHINE)).notice).toBeUndefined();
+  });
+});
+
+describe("a loop inside a composite state", () => {
+  it("is laid out top down, from the inner start to the inner end (PUML-138)", async () => {
+    const { placed } = await layout(
+      await pumlToIr(`@startuml
+[*] --> Borrador
+state Revision {
+[*] --> Leyendo
+Leyendo --> Comentando : nota
+Comentando --> Leyendo : seguir
+Comentando --> [*] : terminar
+}
+Borrador --> Revision : enviar
+Revision --> Borrador : cambios
+@enduml
+`),
+    );
+    const top = (id: string) => placed.find((p) => p.node.id === id)!.y;
+    const order = ["Revision.[*]start", "Revision.Leyendo", "Revision.Comentando", "Revision.[*]end"].map(top);
+    expect(order[0]).toBeLessThan(order[1]);
+    expect(order[1]).toBeLessThan(order[2]);
+    expect(order[2]).toBeLessThan(order[3]);
   });
 });

@@ -492,7 +492,7 @@ export function toElk(ir: RenderIr): ElkGraph {
   const edgeHome = new Map<number, string>();
   const elkEdge = (i: number): ElkExtendedEdge => {
     const edge = ir.edges[i];
-    const up = UPWARD.has(edge.kind);
+    const up = UPWARD.has(edge.kind) || wayBack(ir, edge);
     return {
       id: `e${i}`,
       sources: [up ? edge.to : edge.from],
@@ -697,6 +697,33 @@ export function absolutePositions(root: ElkNode): Map<string, { x: number; y: nu
   return out;
 }
 
+/** Each node's place in emission order, built once per IR. */
+const emitted = new WeakMap<RenderIr, Map<string, number>>();
+
+/** A loop's way back inside a container: a flow edge into a node emitted
+ * earlier, both ends within one container. The engine hands it to ELK
+ * reversed (and flips its route back), as it does an upward edge: ELK's
+ * model-order cycle breaking (PUML-128) does not reach a container's own
+ * graph under INCLUDE_CHILDREN, and set on the container it throws, so a
+ * composite state's loop came out upside down (PUML-138). At the top
+ * level ELK's own pass already does this, so those edges stay as they are. */
+export function wayBack(ir: RenderIr, edge: IrEdge): boolean {
+  if (edge.kind !== "flow" || edge.from === edge.to) return false;
+  let index = emitted.get(ir);
+  if (!index) emitted.set(ir, (index = new Map(ir.nodes.map((n, i) => [n.id, i]))));
+  const at = index;
+  const from = at.get(edge.from);
+  const to = at.get(edge.to);
+  if (from === undefined || to === undefined || to >= from) return false;
+  const chain = (id: string) => {
+    const up: string[] = [];
+    for (let p = ir.nodes[at.get(id) ?? -1]?.parent; p && !up.includes(p); p = ir.nodes[at.get(p) ?? -1]?.parent) up.push(p);
+    return up;
+  };
+  const outer = chain(edge.from);
+  return chain(edge.to).some((p) => outer.includes(p));
+}
+
 export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: Map<number, Route> }> {
   const { root, edgeHome, across } = toElk(ir);
   const laid = await elk.layout(root);
@@ -737,7 +764,7 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
     const origin = home && abs.get(home) ? abs.get(home)! : { x: PAD, y: PAD };
     const shift = (p: { x: number; y: number }) => ({ x: Math.round(origin.x + p.x), y: Math.round(origin.y + p.y) });
     let points = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(shift);
-    if (UPWARD.has(original.kind)) points = points.reverse(); // drawn from subtype to base
+    if (UPWARD.has(original.kind) || wayBack(ir, original)) points = points.reverse(); // drawn from subtype to base
     const label = edge.labels?.[0];
     routes.set(index, {
       points,

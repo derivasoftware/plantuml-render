@@ -16,4 +16,5 @@ verification:
     - tests/integration/activity.test.ts::enters its loop's node from the side and crosses no other edge, in every loop of the corpus
     - tests/integration/activity.test.ts::lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus
     - tests/integration/activity.test.ts::puts what follows a while below its loop, not beside its body
+    - tests/integration/activity.test.ts::is laid out top down, as at the top level
   status: DRAFT

@@ -1,0 +1,14 @@
+verification:
+  id: VER-00043-1
+  req_id: REQ-00031-1
+  title: A loop inside a composite state is laid out top down
+  description: >
+    A composite state's own machine reads from its start to its end like the top level: the
+    inner start above the state it enters, a loop's way back drawn going up, the inner end at
+    the bottom. The engine breaks the cycle itself for an edge inside a container (a flow edge
+    into a node emitted earlier goes to the layout reversed, its route flipped back), since the
+    layout's model-order cycle breaking does not reach a container's own graph (PUML-138).
+  method: test
+  test_ids:
+    - tests/integration/state.test.ts::is laid out top down, from the inner start to the inner end (PUML-138)
+  status: DRAFT

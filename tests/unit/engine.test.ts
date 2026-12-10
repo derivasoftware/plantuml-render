@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack
 import { describe, expect, it } from "vitest";
 
 import {
@@ -32,6 +32,7 @@ import {
   loopNodes,
   loopExits,
   exitHints,
+  wayBack,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1657,5 +1658,22 @@ describe("loops' exits (PUML-144)", () => {
     loopRoutes(WHILE, [d, b, n, box("r", "action", 150, 30, 40, 20)], routes);
     expect(routes.get(3)).toEqual(elk().get(3));
     expect(routes.get(2)?.points.at(-1)).toEqual({ x: 80, y: 10 });
+  });
+});
+
+describe("wayBack", () => {
+  const nested = doc(
+    [box("c", { kind: "container" }), box("a", { parent: "c" }), box("b", { parent: "c" }), box("x"), box("y")],
+    [],
+  );
+  it("takes a flow edge into an earlier node inside one container (PUML-138)", () => {
+    expect(wayBack(nested, edge("b", "a", { kind: "flow" }))).toBe(true);
+  });
+  it("leaves a forward edge, a self-loop, a non-flow edge and a top-level way back to ELK", () => {
+    expect(wayBack(nested, edge("a", "b", { kind: "flow" }))).toBe(false);
+    expect(wayBack(nested, edge("b", "b", { kind: "flow" }))).toBe(false);
+    expect(wayBack(nested, edge("b", "a"))).toBe(false);
+    expect(wayBack(nested, edge("y", "x", { kind: "flow" }))).toBe(false);
+    expect(wayBack(nested, edge("y", "a", { kind: "flow" }))).toBe(false);
   });
 });
