@@ -1663,8 +1663,9 @@ describe("loops' exits (PUML-144)", () => {
   });
 
   it("keeps a loop's exits as drawn when its way back then finds no side, and sends the way back left", () => {
+    // r straddles the loop's right edge (x 140): room made beside the loop (PUML-152) stretches it, never clears it
     const routes = elk();
-    loopRoutes(WHILE, [d, b, n, box("r", "action", 150, 30, 40, 20)], routes);
+    loopRoutes(WHILE, [d, b, n, box("r", "action", 130, 30, 60, 20)], routes);
     expect(routes.get(3)).toEqual(elk().get(3));
     expect(routes.get(2)?.points.at(-1)).toEqual({ x: 80, y: 10 });
   });
@@ -1995,6 +1996,14 @@ describe("backwardBeside (PUML-151)", () => {
     expect(routes.get(2)!.points).toEqual([{ x: 200, y: 180 }, { x: bx, y: 180 }, { x: bx, y: bp.y + bp.h }]);
     expect(routes.get(3)!.points).toEqual([{ x: bx, y: bp.y }, { x: bx, y: 20 }, { x: 200, y: 20 }]);
   });
+  it("keeps a label on the way back, beside its first point", () => {
+    const { placed, routes } = scene();
+    const labelled = doc(ir.nodes, ir.edges.map((e) => (e.from === "b" ? { ...e, label: "otra vez" } : e)));
+    backwardBeside(labelled, placed, routes);
+    const bp = placed[3];
+    // 8 characters of 7 px, 14 px high: the engine's edge-label metrics
+    expect(routes.get(3)!.label).toEqual({ x: bp.x + bp.w / 2 + 4, y: bp.y - 4, w: 8 * 7, h: 14 });
+  });
   it("leaves it where it was when its new place is taken", () => {
     const { placed, routes } = scene();
     const o: IrNode = { id: "o", kind: "action", label: "o" };
@@ -2034,5 +2043,55 @@ describe("onAxis with a repeat's backward action (PUML-151)", () => {
     onAxis(ir, placed, routes);
     expect(placed[3].x + placed[3].w / 2).toBe(150);
     expect(routes.get(3)!.points).toEqual([{ x: 150, y: 140 }, { x: 150, y: 220 }]);
+  });
+});
+
+describe("a loop beside another one (PUML-152)", () => {
+  // two whiles side by side, as two fork branches: w1 (body a1) at x 0..100, w2 (body a2) beside it; w2's loop is
+  // the shorter, so its way back is routed first (as ¿Fallo?'s in 19); w1's exit e1 is below everything
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const node = (id: string, kind: "action" | "decision"): IrNode => ({ id, kind, label: id });
+  const ir = doc(
+    [node("w1", "decision"), node("a1", "action"), node("e1", "action"), node("w2", "decision"), node("a2", "action"), node("e2", "action")],
+    [flow("w1", "a1", "sí"), flow("a1", "w1"), flow("w1", "e1", "no"), flow("w2", "a2", "sí"), flow("a2", "w2"), flow("w2", "e2", "no")],
+  );
+  const scene = (gap: number) => {
+    const placed = [
+      at(ir.nodes[0], 0, 0, 100, 40), at(ir.nodes[1], 0, 100, 100, 40), at(ir.nodes[2], 0, 300, 100, 40),
+      at(ir.nodes[3], 100 + gap, 0, 100, 40), at(ir.nodes[4], 100 + gap, 60, 100, 40), at(ir.nodes[5], 100 + gap, 300, 100, 40),
+    ];
+    const cx = 150 + gap;
+    const routes = new Map([
+      [0, { points: [{ x: 50, y: 40 }, { x: 50, y: 100 }] }],
+      [1, { points: [{ x: 50, y: 140 }, { x: 50, y: 160 }, { x: 60, y: 160 }, { x: 60, y: 40 }] }],
+      [2, { points: [{ x: 40, y: 40 }, { x: 40, y: 300 }] }],
+      [3, { points: [{ x: cx, y: 40 }, { x: cx, y: 60 }] }],
+      [4, { points: [{ x: cx, y: 100 }, { x: cx, y: 110 }, { x: cx + 10, y: 110 }, { x: cx + 10, y: 40 }] }],
+      [5, { points: [{ x: cx - 10, y: 40 }, { x: cx - 10, y: 300 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("routes each loop's way back up its own right, not outside its neighbour's channel", () => {
+    const { placed, routes } = scene(100);
+    loopRoutes(ir, placed, routes);
+    expect(routes.get(1)!.points.at(-1)).toEqual({ x: 100, y: 20 });
+    expect(Math.max(...routes.get(1)!.points.map((q) => q.x))).toBe(100 + BACK_GAP);
+  });
+  it("makes room right of a loop whose right is taken, moving what stands beyond it", () => {
+    const { placed, routes } = scene(10);
+    loopRoutes(ir, placed, routes);
+    expect(routes.get(1)!.points.at(-1)).toEqual({ x: 100, y: 20 });
+    expect(placed[3].x).toBeGreaterThanOrEqual(100 + 2 * BACK_GAP);
+  });
+  it("puts everything back when the room does not free the loop", () => {
+    // a route from p far left to q far right runs level across the loop's height: no gutter clears it, on either side
+    const { placed, routes } = scene(10);
+    const [p, q] = [node("p", "action"), node("q", "action")];
+    const crossed = doc([...ir.nodes, p, q], [...ir.edges, flow("p", "q")]);
+    placed.push(at(p, -300, 60, 60, 40), at(q, 600, 60, 60, 40));
+    routes.set(6, { points: [{ x: -240, y: 80 }, { x: 600, y: 80 }] });
+    const before = JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w]));
+    loopRoutes(crossed, placed, routes);
+    expect(JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w]))).toBe(before);
   });
 });
