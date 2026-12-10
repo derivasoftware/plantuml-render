@@ -1920,6 +1920,15 @@ describe("spanBars", () => {
     expect(routes.get(0)!.points).toEqual([{ x: 150, y: 60 }, { x: 150, y: 100 }]);
     expect([placed[1].x, placed[1].x + placed[1].w]).toEqual([88, 312]);
   });
+  it("spans the bar to where a straightened route lands now, not where it landed (PUML-156, w2:pC)", () => {
+    // the route in landed at x 60, left of every branch; straightened at its node's centre 150 the bar needs no overhang
+    const { placed, routes } = scene();
+    placed[0] = at(s0, 120, 20, 60, 40);
+    routes.set(0, { points: [{ x: 150, y: 60 }, { x: 150, y: 80 }, { x: 60, y: 80 }, { x: 60, y: 100 }] });
+    spanBars(ir, placed, routes);
+    expect(routes.get(0)!.points).toEqual([{ x: 150, y: 60 }, { x: 150, y: 100 }]);
+    expect([placed[1].x, placed[1].x + placed[1].w]).toEqual([88, 312]);
+  });
   it("keeps the route into a fork, and the bar its width, when its node stands beyond the bar (PUML-156)", () => {
     const { placed, routes } = scene();
     placed[0] = at(s0, 400, 20, 60, 40);

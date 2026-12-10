@@ -1712,7 +1712,8 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
       const pe = below ? r.points[0] : r.points[r.points.length - 1];
       return !!n && r.points.length > 2 && pe.y === (below ? n.y + n.h : n.y) && pe.x > lo && pe.x < hi ? pe : undefined;
     });
-    const otherXs = ownXs;
+    // the bar reaches a straightened route where it now lands, not where it landed (w2:pC on !98)
+    const otherXs = ownXs.map((x, k) => straight[k]?.x ?? x);
     // nothing to straighten: the bar stays as it was
     if (own.every(Boolean)) continue;
     const x0 = Math.min(...xs, ...otherXs) - BAR_PAD;
