@@ -761,6 +761,16 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     }
     return n && n.id !== id && partIds.has(n.id) ? n.id : undefined;
   };
+  // the edges that cross a partition's border, laid out by the parent
+  const outer = ir.edges.flatMap((e, i) => {
+    const a = holder(e.from);
+    const b = holder(e.to);
+    if (a && a === b) return []; // laid out inside
+    if ((a ?? e.from) === (b ?? e.to)) return []; // a partition's own node to the partition: nothing to cross
+    return [i];
+  });
+  // each crossing edge's piece inside its partition, in the partition's own drawing (`${index}:from|to`)
+  const pieces = new Map<string, { x: number; y: number }[]>();
   const boxes = new Map<string, FixedBox>();
   const inner = new Map<string, { placed: Placed[]; routes: Map<number, Route>; edges: number[]; dx: number; dy: number }>();
   for (const p of parts) {
@@ -780,6 +790,19 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
       for (const pt of r.points) xs.push(pt.x), ys.push(pt.y);
       if (r.label) xs.push(r.label.x, r.label.x + r.label.w), ys.push(r.label.y - r.label.h, r.label.y);
     }
+    const bounds = xs.length
+      ? { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+      : { left: 0, right: 0, top: 0, bottom: 0 };
+    const innerRoutes = [...sub.routes.values()].map((r) => r.points);
+    for (const i of outer) {
+      const e = ir.edges[i];
+      for (const [end, id] of [["from", e.from], ["to", e.to]] as const) {
+        if (holder(id) !== p.id) continue;
+        const piece = borderPiece(sub.placed, innerRoutes, id, end === "from", bounds);
+        pieces.set(`${i}:${end}`, piece);
+        for (const pt of piece) xs.push(pt.x);
+      }
+    }
     const minX = xs.length ? Math.min(...xs) : 0;
     const minY = ys.length ? Math.min(...ys) : 0;
     const cw = xs.length ? Math.max(...xs) - minX : 0;
@@ -792,19 +815,11 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     boxes.set(p.id, { w, h, ports: [] });
     inner.set(p.id, { ...sub, edges, dx, dy });
   }
-  // the parent: every node outside the partitions, each partition a box
-  const outer = ir.edges.flatMap((e, i) => {
-    const a = holder(e.from);
-    const b = holder(e.to);
-    if (a && a === b) return []; // laid out inside
-    if ((a ?? e.from) === (b ?? e.to)) return []; // a partition's own node to the partition: nothing to cross
-    return [i];
-  });
   const ends = new Map<number, { from?: string; to?: string }>();
-  const innerAt = (id: string, part: string) => {
-    const k = inner.get(part)!;
-    const q = k.placed.find((m) => m.node.id === id)!;
-    return { x: Math.round(q.x + q.w / 2 + k.dx), top: q.y + k.dy, bottom: q.y + q.h + k.dy };
+  // a piece's point on the partition's border, in the box's own coordinates
+  const portX = (i: number, end: "from" | "to", part: string) => {
+    const piece = pieces.get(`${i}:${end}`)!;
+    return Math.round((end === "from" ? piece[piece.length - 1] : piece[0]).x + inner.get(part)!.dx);
   };
   outer.forEach((i, k) => {
     const e = ir.edges[i];
@@ -813,11 +828,11 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const end: { from?: string; to?: string } = {};
     if (a) {
       end.from = `${a}\u0000out${k}`;
-      boxes.get(a)!.ports.push({ id: end.from, x: innerAt(e.from, a).x, y: boxes.get(a)!.h });
+      boxes.get(a)!.ports.push({ id: end.from, x: portX(i, "from", a), y: boxes.get(a)!.h });
     }
     if (b) {
       end.to = `${b}\u0000in${k}`;
-      boxes.get(b)!.ports.push({ id: end.to, x: innerAt(e.to, b).x, y: 0 });
+      boxes.get(b)!.ports.push({ id: end.to, x: portX(i, "to", b), y: 0 });
     }
     if (a || b) ends.set(k, end);
   });
@@ -846,14 +861,22 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const e = ir.edges[i];
     const a = holder(e.from);
     const b = holder(e.to);
-    const points = [...r.points];
-    if (a) {
-      points.unshift({ x: points[0].x, y: innerAt(e.from, a).bottom }); // innerAt reads the moved drawing now
+    // the inner pieces, moved with their partition's drawing, meet the parent's route at the ports
+    const moved = (part: string, end: "from" | "to") => {
+      const k = inner.get(part)!;
+      return pieces.get(`${i}:${end}`)!.map((pt) => ({ x: Math.round(pt.x + k.dx), y: Math.round(pt.y + k.dy) }));
+    };
+    const head = a ? moved(a, "from") : [];
+    const tail = b ? moved(b, "to") : [];
+    const points = [...head, ...r.points, ...tail].filter((pt, j, all) => j === 0 || pt.x !== all[j - 1].x || pt.y !== all[j - 1].y);
+    let label = r.label;
+    // a piece that leaves its node from the side carries the label beside its first point (PUML-133's rule)
+    if (e.label && head.length > 2) {
+      const first = points[0];
+      const w = e.label.length * LABEL_CHAR_W;
+      label = { x: first.x + (points[1].x < first.x ? -4 - w : 4), y: first.y - 4, w, h: LABEL_H };
     }
-    if (b) {
-      points.push({ x: points[points.length - 1].x, y: innerAt(e.to, b).top });
-    }
-    routes.set(i, { ...r, points });
+    routes.set(i, { ...r, points, label });
   });
   // children before their container, deepest containers first (as layout())
   const depth = (n: IrNode) => {
@@ -863,6 +886,38 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
   };
   placed.sort((p, q) => Number(p.node.kind === "container") - Number(q.node.kind === "container") || (p.node.kind === "container" ? depth(q.node) - depth(p.node) : 0));
   return { placed, routes };
+}
+
+/** The piece of an edge that crosses a partition's border, inside the
+ * partition's own drawing: from the node down to the drawing's bottom
+ * (`leaving`), or from its top down to the node. Straight when that crosses
+ * no other node and no route; otherwise from the node's side across to a
+ * channel just outside the drawing and along it, on the left as a loop's
+ * exits go (PUML-144), on the right when the left one is blocked too. A
+ * break inside a partition left from the middle of it straight through what
+ * follows (PUML-147). */
+export function borderPiece(
+  placed: Placed[],
+  routes: { x: number; y: number }[][],
+  id: string,
+  leaving: boolean,
+  bounds: { left: number; right: number; top: number; bottom: number },
+): { x: number; y: number }[] {
+  const q = placed.find((p) => p.node.id === id)!;
+  // the node itself and the partitions around it are not in the way
+  const around = placed.filter((p) => p === q || (p.node.kind === "container" && p.x <= q.x && p.y <= q.y && p.x + p.w >= q.x + q.w && p.y + p.h >= q.y + q.h));
+  const clear = (points: { x: number; y: number }[]) =>
+    points.every((pt, i) => i === 0 || !segmentCrosses(placed, points[i - 1].x, points[i - 1].y, pt.x, pt.y, around)) &&
+    !routes.some((r) => routesCross(points, r));
+  const cx = Math.round(q.x + q.w / 2);
+  const straight = leaving ? [{ x: cx, y: q.y + q.h }, { x: cx, y: bounds.bottom }] : [{ x: cx, y: bounds.top }, { x: cx, y: q.y }];
+  if (clear(straight)) return straight;
+  const my = Math.round(q.y + q.h / 2);
+  const side = (x: number, channel: number) => (leaving ? [{ x, y: my }, { x: channel, y: my }, { x: channel, y: bounds.bottom }] : [{ x: channel, y: bounds.top }, { x: channel, y: my }, { x, y: my }]);
+  const left = side(q.x, bounds.left - BACK_GAP);
+  if (clear(left)) return left;
+  const right = side(q.x + q.w, bounds.right + BACK_GAP);
+  return clear(right) ? right : left;
 }
 
 /** Each node's place in emission order, built once per IR. */

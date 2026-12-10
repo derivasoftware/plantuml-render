@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { layout, loopExits, renderSvg, routesCross } from "../../src/render/engine.js";
+import { flowLayout, layout, loopExits, renderSvg, routesCross, segmentCrosses } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
@@ -562,6 +562,23 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
       for (const b of all)
         if (a !== b && a.e.from !== b.e.from && a.e.to !== b.e.to)
           expect(routesCross(a.p, b.p), `${a.e.from}>${a.e.to} x ${b.e.from}>${b.e.to}`).toBe(false);
+  });
+
+  it("takes a break out of the middle of a partition by its side, through no node and across no other edge (PUML-147)", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed } = await flowLayout(ir);
+    const svg = await renderSvg(ir);
+    const roto = ir.nodes.find((n) => n.label === "¿Roto?")!;
+    const inside = new Set(ir.nodes.filter((n) => n.parent).map((n) => n.id));
+    const brk = ir.edges.find((e) => e.from === roto.id && !inside.has(e.to))!;
+    const p = pts(edgePath(svg, brk.from, brk.to));
+    const d = placed.find((q) => q.node.id === roto.id)!;
+    expect(p[0].y, "leaves from the diamond's side").toBe(Math.round(d.y + d.h / 2));
+    expect(p[1].x).toBeLessThan(p[0].x);
+    const leaves = placed.filter((q) => q.node.kind !== "container" && q.node.id !== brk.from && q.node.id !== brk.to);
+    for (let i = 1; i < p.length; i++) expect(segmentCrosses(leaves, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y, []), `segment ${i}`).toBe(false);
+    for (const e of ir.edges.filter((x) => x !== brk && x.kind === "flow")) expect(routesCross(p, pts(edgePath(svg, e.from, e.to))), `${e.from}>${e.to}`).toBe(false);
   });
 
   it("joins an edge that crosses a partition's border to the node inside, straight down", async () => {
