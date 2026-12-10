@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout
 import { describe, expect, it } from "vitest";
 
 import {
@@ -33,6 +33,7 @@ import {
   loopExits,
   exitHints,
   wayBack,
+  flowLayout,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -46,6 +47,7 @@ import {
   toElk,
   unportedNotice,
 } from "../../src/render/engine.js";
+import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 import { IrValidationError, type IrEdge, type IrNode, type RenderIr } from "../../src/render/ir.js";
 
 const PACK = "\u0000pack";
@@ -1675,5 +1677,57 @@ describe("wayBack", () => {
     expect(wayBack(nested, edge("b", "a"))).toBe(false);
     expect(wayBack(nested, edge("y", "x", { kind: "flow" }))).toBe(false);
     expect(wayBack(nested, edge("y", "a", { kind: "flow" }))).toBe(false);
+  });
+});
+
+describe("toElk with a partition laid out already (PUML-139)", () => {
+  it("lays the partition out as a box of its size, its ports where the inner nodes lie", () => {
+    const ir = doc([box("a"), box("p", { kind: "container", classifier: "partition" })], [edge("a", "p", { kind: "flow" })]);
+    const { root } = toElk(ir, { boxes: new Map([["p", { w: 300, h: 200, ports: [{ id: "p:in", x: 120, y: 0 }] }]]), ends: new Map([[0, { to: "p:in" }]]) });
+    const find = (n: ElkNode): ElkNode | undefined => (n.id === "p" ? n : (n.children ?? []).map(find).find(Boolean));
+    const p = find(root)!;
+    expect([p.width, p.height]).toEqual([300, 200]);
+    expect(p.ports).toEqual([{ id: "p:in", x: 120, y: 0, width: 0, height: 0 }]);
+    const edges: ElkExtendedEdge[] = [];
+    const walk = (n: ElkNode) => (edges.push(...((n.edges ?? []) as ElkExtendedEdge[])), (n.children ?? []).forEach(walk));
+    walk(root);
+    expect(edges.find((e) => e.id === "e0")!.targets).toEqual(["p:in"]);
+  });
+});
+
+describe("flowLayout", () => {
+  const partitioned = doc(
+    [
+      { id: "s", kind: "start", label: "" },
+      { id: "p", kind: "container", label: "P", classifier: "partition" },
+      box("a", { kind: "action", parent: "p" }),
+      box("b", { kind: "action", parent: "p" }),
+      { id: "e", kind: "end", label: "" },
+    ],
+    [edge("s", "a", { kind: "flow" }), edge("a", "b", { kind: "flow" }), edge("b", "e", { kind: "flow" })],
+  );
+  it("places a partition's nodes inside its box and every edge (PUML-139)", async () => {
+    const { placed, routes } = await flowLayout(partitioned);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const p = at("p");
+    for (const id of ["a", "b"]) {
+      const q = at(id);
+      expect(q.x).toBeGreaterThanOrEqual(p.x);
+      expect(q.y).toBeGreaterThan(p.y);
+      expect(q.x + q.w).toBeLessThanOrEqual(p.x + p.w);
+      expect(q.y + q.h).toBeLessThanOrEqual(p.y + p.h);
+    }
+    expect([...routes.keys()].sort()).toEqual([0, 1, 2]);
+    // the edge into the partition ends on its node's top, the edge out of it starts on its node's bottom
+    expect(routes.get(0)!.points.at(-1)!.y).toBe(at("a").y);
+    expect(routes.get(2)!.points[0].y).toBe(at("b").y + at("b").h);
+    // children before their container
+    expect(placed.findIndex((q) => q.node.id === "a")).toBeLessThan(placed.findIndex((q) => q.node.id === "p"));
+  });
+  it("lays a drawing with no partition out as one level", async () => {
+    const flat = doc([box("a", { kind: "action" }), box("b", { kind: "action" })], [edge("a", "b", { kind: "flow" })]);
+    const { placed, routes } = await flowLayout(flat);
+    expect(placed).toHaveLength(2);
+    expect(routes.size).toBe(1);
   });
 });

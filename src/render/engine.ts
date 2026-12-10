@@ -134,12 +134,7 @@ export async function renderSvg(input: unknown, opts: RenderOptions = {}): Promi
     joinAtMerges(ir, lanes.placed, lanes.routes);
     return emit(ir, lanes.placed, lanes.routes, opts.tokens);
   }
-  // what follows a while goes below its loop: layout-only edges, dropped once the layout is done (PUML-144)
-  const hints = exitHints(ir);
-  const { placed, routes } = await layout(hints.length ? { ...ir, edges: [...ir.edges, ...hints] } : ir);
-  for (const i of [...routes.keys()]) if (i >= ir.edges.length) routes.delete(i);
-  loopRoutes(ir, placed, routes);
-  joinAtMerges(ir, placed, routes);
+  const { placed, routes } = await flowLayout(ir);
   if (opts.positions && Object.keys(opts.positions).length > 0) {
     // Dragged nodes leave the router's polylines behind: edges fall back
     // to straight anchored lines until the next full layout.
@@ -304,6 +299,22 @@ const UPWARD = new Set(["inheritance", "realization"]);
 const DIAMOND = new Set(["composition", "aggregation"]);
 const PACK_SUFFIX = "\u0000pack"; // never a real IR id
 
+/** A partition already laid out as its own drawing (PUML-139): the parent
+ * lays it out as a box of this size, and an edge that crosses its border
+ * ends at one of its ports, put where the inner node it reaches lies. */
+export interface FixedBox {
+  w: number;
+  h: number;
+  ports: { id: string; x: number; y: number }[];
+}
+
+/** What a parent layout takes from its partitions: the boxes, by node id,
+ * and the port each crossing edge (by index) leaves from or arrives at. */
+export interface Fixed {
+  boxes?: Map<string, FixedBox>;
+  ends?: Map<number, { from?: string; to?: string }>;
+}
+
 interface ElkGraph {
   root: ElkNode;
   /** Id of the ELK node each IR edge (by index) was declared on: its
@@ -321,7 +332,7 @@ interface ElkGraph {
  * multi-node component laid out inside an invisible layered node, the
  * edge-less children placed as loose boxes. Hierarchy edges are reversed so
  * bases sit above their subtypes. */
-export function toElk(ir: RenderIr): ElkGraph {
+export function toElk(ir: RenderIr, fixed: Fixed = {}): ElkGraph {
   const byId = new Map(ir.nodes.map((n) => [n.id, n]));
   const containers = new Set(ir.nodes.filter((n) => n.kind === "container").map((n) => n.id));
   const parentOf = (n: IrNode) => (n.parent && containers.has(n.parent) && byId.has(n.parent) && n.parent !== n.id ? n.parent : "root");
@@ -335,6 +346,21 @@ export function toElk(ir: RenderIr): ElkGraph {
   for (const node of ir.nodes) {
     if (node.kind === "port") continue;
     if (elkNodes.has(node.id)) continue; // a reopened container is one compound node
+    const box = fixed.boxes?.get(node.id);
+    if (box) {
+      elkNodes.set(node.id, {
+        id: node.id,
+        width: box.w,
+        height: box.h,
+        children: [],
+        edges: [],
+        ports: box.ports.map((q) => ({ id: q.id, x: q.x, y: q.y, width: 0, height: 0 })),
+        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+      });
+      const p = parentOf(node);
+      (kids.get(p) ?? kids.set(p, []).get(p)!).push(node);
+      continue;
+    }
     const { w, h } = nodeSize(node);
     elkNodes.set(node.id, {
       id: node.id,
@@ -493,10 +519,12 @@ export function toElk(ir: RenderIr): ElkGraph {
   const elkEdge = (i: number): ElkExtendedEdge => {
     const edge = ir.edges[i];
     const up = UPWARD.has(edge.kind) || wayBack(ir, edge);
+    const from = fixed.ends?.get(i)?.from ?? edge.from;
+    const to = fixed.ends?.get(i)?.to ?? edge.to;
     return {
       id: `e${i}`,
-      sources: [up ? edge.to : edge.from],
-      targets: [up ? edge.from : edge.to],
+      sources: [up ? to : from],
+      targets: [up ? from : to],
       // a branch's label sits where it leaves its decision, as PlantUML puts
       // it at the diamond's corner, not half way down the edge (PUML-133)
       labels: edge.label
@@ -697,6 +725,146 @@ export function absolutePositions(root: ElkNode): Map<string, { x: number; y: nu
   return out;
 }
 
+/** The layout of a drawing whose partitions are each laid out as a drawing
+ * of their own (PUML-139). ELK lays a container's contents out in one pass
+ * with the rest and drops their in-layer order, so inside a partition an
+ * elseif chain stayed a staircase, and the rules that run after ELK (a
+ * loop's exits, its way back, the joins at a merge) never reached it
+ * (PUML-146). Each top-level partition's contents go through this same
+ * function, so every rule of the top level holds inside it, nested
+ * partitions included; the parent then lays the partition out as a box of
+ * that size, and an edge that crosses its border ends at a port on the box
+ * straight above (or below) the inner node it reaches, joined to it by a
+ * vertical piece. Composite states and swimlanes keep their own layouts. */
+export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; routes: Map<number, Route> }> {
+  // one level: ELK's layout, then the flow rules after it
+  const levelLayout = async (level: RenderIr, fixed: Fixed = {}) => {
+    // what follows a while goes below its loop: layout-only edges, dropped once the layout is done (PUML-144)
+    const hints = exitHints(level);
+    const out = await layout(hints.length ? { ...level, edges: [...level.edges, ...hints] } : level, fixed);
+    for (const i of [...out.routes.keys()]) if (i >= level.edges.length) out.routes.delete(i);
+    loopRoutes(level, out.placed, out.routes);
+    joinAtMerges(level, out.placed, out.routes);
+    return out;
+  };
+  const parts = ir.nodes.filter((n) => n.kind === "container" && n.classifier === "partition" && !n.parent);
+  if (parts.length === 0) return levelLayout(ir);
+  const byId = new Map(ir.nodes.map((n) => [n.id, n]));
+  const partIds = new Set(parts.map((p) => p.id));
+  // the top-level partition a node sits in, the partition itself left out
+  const holder = (id: string): string | undefined => {
+    const seen = new Set<string>();
+    let n = byId.get(id);
+    while (n?.parent && !seen.has(n.id)) {
+      seen.add(n.id);
+      n = byId.get(n.parent);
+    }
+    return n && n.id !== id && partIds.has(n.id) ? n.id : undefined;
+  };
+  const boxes = new Map<string, FixedBox>();
+  const inner = new Map<string, { placed: Placed[]; routes: Map<number, Route>; edges: number[]; dx: number; dy: number }>();
+  for (const p of parts) {
+    const nodes = ir.nodes
+      .filter((n) => holder(n.id) === p.id)
+      .map((n) => {
+        if (n.parent !== p.id) return n;
+        const { parent: _, ...rest } = n;
+        return rest as IrNode;
+      });
+    const edges = ir.edges.flatMap((e, i) => (holder(e.from) === p.id && holder(e.to) === p.id ? [i] : []));
+    const sub = await flowLayout({ ...ir, nodes, edges: edges.map((i) => ir.edges[i]) });
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const q of sub.placed) xs.push(q.x, q.x + q.w), ys.push(q.y, q.y + q.h);
+    for (const r of sub.routes.values()) {
+      for (const pt of r.points) xs.push(pt.x), ys.push(pt.y);
+      if (r.label) xs.push(r.label.x, r.label.x + r.label.w), ys.push(r.label.y - r.label.h, r.label.y);
+    }
+    const minX = xs.length ? Math.min(...xs) : 0;
+    const minY = ys.length ? Math.min(...ys) : 0;
+    const cw = xs.length ? Math.max(...xs) - minX : 0;
+    const ch = ys.length ? Math.max(...ys) - minY : 0;
+    const w = Math.round(Math.max(cw + 2 * CONTAINER_PAD, headerText(p).length * CHAR_W + 2 * CONTAINER_PAD));
+    const h = Math.round(ch + CONTAINER_LABEL_H + 2 * CONTAINER_PAD);
+    // content offset inside the box, centred across it
+    const dx = Math.round((w - cw) / 2) - minX;
+    const dy = CONTAINER_LABEL_H + CONTAINER_PAD - minY;
+    boxes.set(p.id, { w, h, ports: [] });
+    inner.set(p.id, { ...sub, edges, dx, dy });
+  }
+  // the parent: every node outside the partitions, each partition a box
+  const outer = ir.edges.flatMap((e, i) => {
+    const a = holder(e.from);
+    const b = holder(e.to);
+    if (a && a === b) return []; // laid out inside
+    if ((a ?? e.from) === (b ?? e.to)) return []; // a partition's own node to the partition: nothing to cross
+    return [i];
+  });
+  const ends = new Map<number, { from?: string; to?: string }>();
+  const innerAt = (id: string, part: string) => {
+    const k = inner.get(part)!;
+    const q = k.placed.find((m) => m.node.id === id)!;
+    return { x: Math.round(q.x + q.w / 2 + k.dx), top: q.y + k.dy, bottom: q.y + q.h + k.dy };
+  };
+  outer.forEach((i, k) => {
+    const e = ir.edges[i];
+    const a = holder(e.from);
+    const b = holder(e.to);
+    const end: { from?: string; to?: string } = {};
+    if (a) {
+      end.from = `${a}\u0000out${k}`;
+      boxes.get(a)!.ports.push({ id: end.from, x: innerAt(e.from, a).x, y: boxes.get(a)!.h });
+    }
+    if (b) {
+      end.to = `${b}\u0000in${k}`;
+      boxes.get(b)!.ports.push({ id: end.to, x: innerAt(e.to, b).x, y: 0 });
+    }
+    if (a || b) ends.set(k, end);
+  });
+  const parentIr: RenderIr = {
+    ...ir,
+    nodes: ir.nodes.filter((n) => !holder(n.id)),
+    edges: outer.map((i) => ({ ...ir.edges[i], from: holder(ir.edges[i].from) ?? ir.edges[i].from, to: holder(ir.edges[i].to) ?? ir.edges[i].to })),
+  };
+  const top = await levelLayout(parentIr, { boxes, ends });
+  const placed: Placed[] = [];
+  const routes = new Map<number, Route>();
+  for (const p of parts) {
+    const at = top.placed.find((q) => q.node.id === p.id);
+    const k = inner.get(p.id)!;
+    if (!at) continue;
+    k.dx += at.x;
+    k.dy += at.y;
+    const move = (pt: { x: number; y: number }) => ({ x: pt.x + k.dx, y: pt.y + k.dy });
+    for (const q of k.placed) placed.push({ ...q, node: byId.get(q.node.id) ?? q.node, x: q.x + k.dx, y: q.y + k.dy, label: q.label && { ...q.label, ...move(q.label) } });
+    for (const [j, r] of k.routes) routes.set(k.edges[j], { ...r, points: r.points.map(move), label: r.label && { ...r.label, ...move(r.label) } });
+  }
+  placed.push(...top.placed);
+  outer.forEach((i, k) => {
+    const r = top.routes.get(k);
+    if (!r) return;
+    const e = ir.edges[i];
+    const a = holder(e.from);
+    const b = holder(e.to);
+    const points = [...r.points];
+    if (a) {
+      points.unshift({ x: points[0].x, y: innerAt(e.from, a).bottom }); // innerAt reads the moved drawing now
+    }
+    if (b) {
+      points.push({ x: points[points.length - 1].x, y: innerAt(e.to, b).top });
+    }
+    routes.set(i, { ...r, points });
+  });
+  // children before their container, deepest containers first (as layout())
+  const depth = (n: IrNode) => {
+    let d = 0;
+    for (let id = n.parent; id; id = byId.get(id)?.parent) d++;
+    return d;
+  };
+  placed.sort((p, q) => Number(p.node.kind === "container") - Number(q.node.kind === "container") || (p.node.kind === "container" ? depth(q.node) - depth(p.node) : 0));
+  return { placed, routes };
+}
+
 /** Each node's place in emission order, built once per IR. */
 const emitted = new WeakMap<RenderIr, Map<string, number>>();
 
@@ -724,8 +892,8 @@ export function wayBack(ir: RenderIr, edge: IrEdge): boolean {
   return chain(edge.to).some((p) => outer.includes(p));
 }
 
-export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: Map<number, Route> }> {
-  const { root, edgeHome, across } = toElk(ir);
+export async function layout(ir: RenderIr, fixed: Fixed = {}): Promise<{ placed: Placed[]; routes: Map<number, Route> }> {
+  const { root, edgeHome, across } = toElk(ir, fixed);
   const laid = await elk.layout(root);
   const abs = absolutePositions(laid);
   const seen = new Set<string>();
