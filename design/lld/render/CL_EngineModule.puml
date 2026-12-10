@@ -69,6 +69,12 @@ namespace render.engine {
   class loopRoutes <<function>> {
     + loopRoutes()
   }
+  class solid <<function>> {
+    + solid()
+  }
+  class portOf <<function>> {
+    + portOf()
+  }
   class spanBars <<function>> {
     + spanBars()
   }

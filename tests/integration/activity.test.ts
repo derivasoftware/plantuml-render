@@ -578,7 +578,14 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
     expect(p[1].x).toBeLessThan(p[0].x);
     const leaves = placed.filter((q) => q.node.kind !== "container" && q.node.id !== brk.from && q.node.id !== brk.to);
     for (let i = 1; i < p.length; i++) expect(segmentCrosses(leaves, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y, []), `segment ${i}`).toBe(false);
-    for (const e of ir.edges.filter((x) => x !== brk && x.kind === "flow")) expect(routesCross(p, pts(edgePath(svg, e.from, e.to))), `${e.from}>${e.to}`).toBe(false);
+    // another way into the same merge meets the break on the merge's bar (PUML-140), which both run along: compare
+    // the two only up to where each reaches the bar (since PUML-153 the while's 'no' comes down the left too)
+    const bar = p[p.length - 1].y;
+    const toBar = (r: { x: number; y: number }[]) => r.slice(0, r.findIndex((q) => q.y === bar) + 1);
+    for (const e of ir.edges.filter((x) => x !== brk && x.kind === "flow")) {
+      const o = pts(edgePath(svg, e.from, e.to));
+      expect(e.to === brk.to ? routesCross(toBar(p), toBar(o)) : routesCross(p, o), `${e.from}>${e.to}`).toBe(false);
+    }
   });
 
   it("joins an edge that crosses a partition's border to the node inside, straight down", async () => {
@@ -713,5 +720,40 @@ describe("a join reached from a loop's decision (w2:p23 on !92)", () => {
     // the exit to the join is not pulled to the diamond's middle, and leaves its own room for the two labels
     expect(no.x, "'no' not pulled under the decision's centre").not.toBe(p.x + p.w / 2);
     expect(Math.abs(no.x - yes.x), "'sí' and 'no' apart").toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("a while whose body is a partition (PUML-153)", () => {
+  it("brings its way back into the decision's right corner and takes 'no' down the left, round the partition", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const d = ir.nodes.find((n) => n.label === "¿Quedan?")!;
+    const p = at(d.id);
+    const back = ir.edges.findIndex((e) => e.to === d.id && e.kind === "flow" && e.from !== ir.nodes.find((n) => n.kind === "start")!.id);
+    const pts = routes.get(back)!.points;
+    expect(pts.at(-1), "into the right corner").toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+    expect(pts.at(-2)!.y, "coming in level").toBe(p.y + p.h / 2);
+    const no = routes.get(ir.edges.findIndex((e) => e.from === d.id && e.label === "no"))!.points;
+    expect(no[0], "'no' from the left corner").toEqual({ x: p.x, y: p.y + p.h / 2 });
+    const part = placed.find((q) => q.node.kind === "container")!;
+    const boxes = [...placed.filter((q) => q.node.kind !== "container")];
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      const ends = [at(e.from), at(e.to)];
+      for (let k = 1; k < r.points.length; k++) {
+        const [a, b] = [r.points[k - 1], r.points[k]];
+        expect(segmentCrosses(boxes, a.x, a.y, b.x, b.y, ends), `${e.from}>${e.to} through a node`).toBe(false);
+      }
+      // 'no', and the way back once it has left the partition by its port on the bottom border, run outside the
+      // partition: no point of theirs inside it (w2:p23 and w2:pC on !93)
+      if (i === back || e.label === "no") {
+        const inside = (q: { x: number; y: number }) => q.x > part.x && q.x < part.x + part.w && q.y > part.y && q.y < part.y + part.h;
+        const out = i === back ? r.points.slice(r.points.findIndex((q) => q.y === part.y + part.h)) : r.points;
+        if (i === back) expect(out.length, "the way back leaves by the bottom border").toBeGreaterThan(1);
+        for (const q of out) expect(inside(q), `${i === back ? "way back" : "'no'"} outside ${part.node.label}`).toBe(false);
+      }
+    }
   });
 });

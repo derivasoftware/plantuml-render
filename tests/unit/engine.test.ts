@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf
 import { describe, expect, it } from "vitest";
 
 import {
@@ -38,6 +38,8 @@ import {
   branchCorners,
   onAxis,
   spanBars,
+  solid,
+  portOf,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1907,5 +1909,57 @@ describe("spanBars", () => {
     const before = JSON.stringify([placed[1], routes.get(1), routes.get(3)]);
     spanBars(doc([...ir.nodes, o], ir.edges), placed, routes);
     expect(JSON.stringify([placed[1], routes.get(1), routes.get(3)])).toBe(before);
+  });
+});
+
+describe("solid and portOf (PUML-153)", () => {
+  const part: IrNode = { id: "p", kind: "container", label: "P", classifier: "partition" };
+  const inside: IrNode = { id: "i", kind: "action", label: "i", parent: "p" };
+  const act: IrNode = { id: "a", kind: "action", label: "a" };
+  it("counts a container laid out as one box at its level, not one whose contents are placed with it", () => {
+    expect(solid([at(part), at(act)]).map((q) => q.node.id)).toEqual(["p", "a"]);
+    expect(solid([at(part), at(inside), at(act)]).map((q) => q.node.id)).toEqual(["i", "a"]);
+  });
+  it("gives where a route leaves such a box's bottom, else nothing", () => {
+    const box = at(part, 0, 0, 100, 80);
+    expect(portOf(box, { points: [{ x: 37, y: 80 }, { x: 37, y: 120 }] })).toBe(37);
+    expect(portOf(box, { points: [{ x: 100, y: 40 }, { x: 140, y: 40 }] })).toBeUndefined();
+    expect(portOf(at(act, 0, 0, 100, 80), { points: [{ x: 37, y: 80 }] })).toBeUndefined();
+    expect(portOf(box, undefined)).toBeUndefined();
+  });
+});
+
+describe("exitRoutes and loopBackRoutes round a partition laid out as one box (PUML-153)", () => {
+  // a while: d at the top, its body the partition p (one box), the way back p>d, the exit d>m and a break p>m into
+  // a merge m below
+  const d: IrNode = { id: "d", kind: "decision", label: "d?" };
+  const part: IrNode = { id: "p", kind: "container", label: "P", classifier: "partition" };
+  const m: IrNode = { id: "m", kind: "decision", label: "", classifier: "merge" };
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const ir = doc([d, part, m], [flow("d", "p", "sí"), flow("p", "d"), flow("d", "m", "no"), flow("p", "m")]);
+  const scene = () => {
+    const placed = [at(d, 100, 0, 100, 40), at(part, 50, 100, 200, 200), at(m, 140, 380, 20, 20)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 100 }] }],
+      [1, { points: [{ x: 170, y: 300 }, { x: 170, y: 320 }, { x: 270, y: 320 }, { x: 270, y: 60 }, { x: 160, y: 60 }, { x: 160, y: 40 }] }],
+      [2, { points: [{ x: 190, y: 40 }, { x: 190, y: 60 }, { x: 290, y: 60 }, { x: 290, y: 360 }, { x: 150, y: 360 }, { x: 150, y: 380 }] }],
+      [3, { points: [{ x: 80, y: 300 }, { x: 80, y: 360 }, { x: 150, y: 360 }, { x: 150, y: 380 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("takes the while's exit down the left, beside the break into the same merge", () => {
+    const { placed, routes } = scene();
+    loopRoutes(ir, placed, routes);
+    const no = routes.get(2)!.points;
+    expect(no[0]).toEqual({ x: 100, y: 20 });
+    expect(Math.max(...no.slice(1, -2).map((q) => q.x))).toBeLessThan(50);
+  });
+  it("brings the way back from the box's port up the right into the decision's right corner", () => {
+    const { placed, routes } = scene();
+    loopRoutes(ir, placed, routes);
+    const back = routes.get(1)!.points;
+    expect(back[0]).toEqual({ x: 170, y: 300 });
+    expect(back.at(-1)).toEqual({ x: 200, y: 20 });
+    expect(back.at(-2)!.y).toBe(20);
   });
 });
