@@ -37,4 +37,5 @@ verification:
     - tests/integration/activity.test.ts::keeps a fork bar within its branches when the route into it comes from beyond, the route keeping its jog
     - tests/integration/activity.test.ts::drops each 'sí' straight and takes the else out of the last decision's right corner, crossing nothing
     - tests/integration/activity.test.ts::does the same inside a partition
+    - tests/integration/activity.test.ts::comes onto the loop's column as one block, its branches keeping their corners, crossing nothing
   status: DRAFT
