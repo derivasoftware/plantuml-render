@@ -1,4 +1,4 @@
-// @covers render.engine.absolutePositions, render.engine.adaptContainers, render.engine.anchor, render.engine.applyDeltas
+// @covers render.engine.absolutePositions, render.engine.acrossRoute, render.engine.adaptContainers, render.engine.anchor, render.engine.applyDeltas
 // @covers render.engine.arrowScale, render.engine.bundleParallel, render.engine.classifierOf, render.engine.danglingNotice
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   absolutePositions,
+  acrossRoute,
   adaptContainers,
   anchor,
   applyDeltas,
@@ -464,6 +465,25 @@ describe("toElk", () => {
     const key = "elk.layered.spacing.nodeNodeBetweenLayers";
     expect(toElk(doc([box("a"), box("b")], [edge("a", "b", { kind: "flow" })])).root.layoutOptions![key]).toBe("36");
     expect(toElk(doc([box("a"), box("b")], [edge("a", "b")])).root.layoutOptions![key]).toBe("56");
+  });
+});
+
+describe("acrossRoute", () => {
+  const box = (id: string, x: number, y: number, w: number, h: number) => ({ node: { id, kind: "decision" as const, label: id }, x, y, w, h });
+  it("runs straight from the right corner of one node to the left corner of the next when their middles are level", () => {
+    const route = acrossRoute([box("a", 10, 50, 60, 40), box("b", 120, 50, 80, 40)], { from: "a", to: "b", kind: "flow" });
+    expect(route?.points).toEqual([{ x: 70, y: 70 }, { x: 120, y: 70 }]);
+    expect(route?.label).toBeUndefined();
+  });
+
+  it("steps at half way when the middles differ, and labels the step", () => {
+    const route = acrossRoute([box("a", 10, 50, 60, 40), box("b", 120, 60, 80, 40)], { from: "a", to: "b", kind: "flow", label: "no" });
+    expect(route?.points).toEqual([{ x: 70, y: 70 }, { x: 95, y: 70 }, { x: 95, y: 80 }, { x: 120, y: 80 }]);
+    expect(route?.label).toMatchObject({ y: 66 });
+  });
+
+  it("leaves an edge whose ends were not placed to the caller", () => {
+    expect(acrossRoute([box("a", 0, 0, 10, 10)], { from: "a", to: "gone", kind: "flow" })).toBeUndefined();
   });
 });
 

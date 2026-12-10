@@ -299,6 +299,9 @@ interface ElkGraph {
   /** Id of the ELK node each IR edge (by index) was declared on: its
    * polyline comes back relative to that node. */
   edgeHome: Map<number, string>;
+  /** IR edges (by index) left out of ELK, drawn straight across a row
+   * (PUML-131). */
+  across: Set<number>;
 }
 
 /** The ELK graph of the IR (REQ-00020-1). Containers are compound nodes,
@@ -447,7 +450,19 @@ export function toElk(ir: RenderIr): ElkGraph {
       "elk.nodeSize.minimum": `(${Math.round(width)},${Math.round(host.height ?? 0)})`,
     };
   }
+  // A node laid out beside another (PUML-131) shares its row: the edge
+  // between the two cannot be a layered edge, which always goes down a
+  // layer, so it is left out of ELK and drawn straight across afterwards.
+  const across = new Set<number>();
   ir.edges.forEach((e, i) => {
+    const to = byId.get(e.to);
+    // Top level only: inside a container ELK lays the hierarchy out in one
+    // pass and drops the in-layer order, so the row would come out mirrored
+    // (PUML-139); there the chain keeps its staircase.
+    if (to?.beside === e.from && !to.parent && !byId.get(e.from)?.parent) across.add(i);
+  });
+  ir.edges.forEach((e, i) => {
+    if (across.has(i)) return;
     if (!elkNodes.has(ownerOf(e.from)) || !elkNodes.has(ownerOf(e.to))) return;
     // an edge between a node and its own container is not a graph edge
     // for the router: it is drawn as a straight anchored line instead.
@@ -578,6 +593,29 @@ export function toElk(ir: RenderIr): ElkGraph {
       layoutOptions: { "elk.layered.priority.straightness": "100", "elk.layered.priority.direction": "100" },
     } as ElkExtendedEdge);
   });
+  // A row of nodes `beside` one another hangs from whatever comes into the
+  // first of them, by invisible edges, so it lands in that node's layer.
+  // Model order (LAYOUT_OPTIONS) keeps it in order, left to right: of the
+  // edges leaving one node, the first written goes left, and the hanging
+  // edges are listed after the edge into the row's first node.
+  const rowHead = (id: string): string => {
+    const seen = new Set<string>();
+    let cur = id;
+    while (byId.get(cur)?.beside && !seen.has(cur)) {
+      seen.add(cur);
+      cur = byId.get(cur)!.beside!;
+    }
+    return cur;
+  };
+  ir.nodes.forEach((n, k) => {
+    const host = n.beside ? hostOf.get(n.id) : undefined;
+    if (host !== root || hostOf.get(n.beside!) !== host) return;
+    const head = rowHead(n.id);
+    ir.edges.forEach((e, j) => {
+      if (e.to !== head || across.has(j) || hostOf.get(e.from) !== host) return;
+      host.edges!.push({ id: `b${k}_${j}`, sources: [e.from], targets: [n.id] } as ElkExtendedEdge);
+    });
+  });
   // A port is part of its owner's boundary, so an edge between a port and
   // something inside that owner is reported in the owner's coordinates,
   // whichever edge list it ended up in. The frame has to say the same.
@@ -589,7 +627,7 @@ export function toElk(ir: RenderIr): ElkGraph {
     const other = from?.kind === "port" ? e.to : e.from;
     if (edgeHome.has(i) && isAncestor(owner, ownerOf(other))) edgeHome.set(i, owner);
   }
-  return { root, edgeHome };
+  return { root, edgeHome, across };
 }
 
 /** Absolute (rounded) positions of every laid-out node. */
@@ -628,7 +666,7 @@ export function absolutePositions(root: ElkNode): Map<string, { x: number; y: nu
 }
 
 export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: Map<number, Route> }> {
-  const { root, edgeHome } = toElk(ir);
+  const { root, edgeHome, across } = toElk(ir);
   const laid = await elk.layout(root);
   const abs = absolutePositions(laid);
   const seen = new Set<string>();
@@ -677,7 +715,28 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
           : undefined,
     });
   }
+  for (const i of across) {
+    const route = acrossRoute(placed, ir.edges[i]);
+    if (route) routes.set(i, route);
+  }
   return { placed, routes };
+}
+
+/** The straight route of an edge between two nodes of one row (PUML-131):
+ * from the right corner of the first to the left corner of the second,
+ * with one step at half way when their middles are not level. */
+export function acrossRoute(placed: Placed[], edge: IrEdge): Route | undefined {
+  const s = placed.find((p) => p.node.id === edge.from);
+  const t = placed.find((p) => p.node.id === edge.to);
+  if (!s || !t) return undefined;
+  const sy = Math.round(s.y + s.h / 2);
+  const ty = Math.round(t.y + t.h / 2);
+  const sx = Math.round(t.x >= s.x ? s.x + s.w : s.x);
+  const tx = Math.round(t.x >= s.x ? t.x : t.x + t.w);
+  const mid = Math.round((sx + tx) / 2);
+  const points = sy === ty ? [{ x: sx, y: sy }, { x: tx, y: ty }] : [{ x: sx, y: sy }, { x: mid, y: sy }, { x: mid, y: ty }, { x: tx, y: ty }];
+  const w = (edge.label?.length ?? 0) * LABEL_CHAR_W;
+  return { points, label: edge.label ? { x: Math.round(mid - w / 2), y: Math.min(sy, ty) - 4, w, h: LABEL_H } : undefined };
 }
 
 const LANE_PAD = 28;

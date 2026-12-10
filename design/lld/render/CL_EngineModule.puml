@@ -15,6 +15,9 @@ namespace render.engine {
   class absolutePositions <<function>> {
     + absolutePositions()
   }
+  class acrossRoute <<function>> {
+    + acrossRoute()
+  }
   class adaptContainers <<function>> {
     + adaptContainers()
   }

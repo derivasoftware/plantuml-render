@@ -1,0 +1,12 @@
+verification:
+  id: VER-00039-1
+  req_id: REQ-00024-1
+  title: Layout tests draw an elseif chain on one row with its branch actions on the next, and its edges straight across
+  description: >
+    The three decisions of corpus 02's elseif chain share one row and its four branch actions the next; each edge between two decisions of the chain is horizontal and runs left to right; a render-IR document carrying beside validates and draws, a chain inside a container included (PUML-131).
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::draws an elseif chain on one row and its branch actions on the next
+    - tests/integration/activity.test.ts::draws the edge from one elseif decision to the next straight across, left to right
+    - tests/integration/activity.test.ts::accepts the beside hint in a document given as render-IR, and keeps a chain inside a container drawable
+  status: DRAFT

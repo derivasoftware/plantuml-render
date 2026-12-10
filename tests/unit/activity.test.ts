@@ -167,6 +167,13 @@ describe("activityToIr", () => {
     ]);
   });
 
+  it("lays each elseif decision beside the one before it, and nothing else", () => {
+    const ir = toIr("if (a?) then (yes)", ":a;", "elseif (b?) then (yes)", ":b;", "elseif (c?) then (yes)", ":c;", "else (no)", ":d;", "endif");
+    const decisions = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge");
+    expect(decisions.map((d) => d.beside)).toEqual([undefined, decisions[0].id, decisions[1].id]);
+    expect(ir.nodes.filter((n) => n.beside)).toHaveLength(2);
+  });
+
   it("sends the next node back under the decision when one branch of several survives", () => {
     const ir = toIr("if (ok?) then (yes)", ":a;", "else (no)", ":b;", "stop", "endif", ":after;");
     expect(ir.nodes.find((n) => n.label === "after")).toMatchObject({ under: "decision-1" });
