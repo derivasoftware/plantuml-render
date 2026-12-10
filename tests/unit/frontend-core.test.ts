@@ -119,12 +119,14 @@ describe("isSequence", () => {
     expect(isSequence(parse("@startuml\nA ->> B\nB <- C\nA -[#red]> C\n@enduml\n"))).toBe(true);
   });
 
-  it("does not take classes, class relations or a class with messages for a sequence", () => {
+  it("does not take classes, class relations, a class with messages or a use case for a sequence", () => {
     expect(isSequence(parse("@startuml\nclass A {\n + x\n}\n@enduml\n"))).toBe(false);
     expect(isSequence(parse("@startuml\nclass A\nA --> B\n@enduml\n"))).toBe(false);
     expect(isSequence(parse("@startuml\nA <|-- B\n@enduml\n"))).toBe(false);
     expect(isSequence(parse("@startuml\nA ..> B\nA -> C\n@enduml\n"))).toBe(false);
     expect(isSequence(parse("@startuml\nA -- B\n@enduml\n"))).toBe(false);
+    // a use case: "(Login)" is not a participant (w2:p23 on !83)
+    expect(isSequence(parse("@startuml\nUser -> (Login)\n@enduml\n"))).toBe(false);
   });
 
   it("finds a declaration nested below the root", () => {
