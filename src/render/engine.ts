@@ -1828,7 +1828,8 @@ const BAR_PAD = 12;
  * stretches the bar across them. For each bar with two or more branches on
  * one side (below a fork or split, above a join), the bar widens to span the
  * centres of its branch nodes and the end of its one route on the other side,
- * plus BAR_PAD at each end, and each branch becomes one vertical piece between
+ * plus BAR_PAD at each end (none for a split, whose line ends at its outer
+ * branches, PUML-167), and each branch becomes one vertical piece between
  * the bar and its node's centre; a decision's way into a join keeps its own
  * route, the bar reaching its end, and a join reached only that way keeps
  * its bar, unless it leaves the decision's bottom vertex, where it drops
@@ -1885,8 +1886,10 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     const otherXs = ownXs.map((x, k) => straight[k]?.x ?? x);
     // nothing to straighten: the bar stays as it was
     if (own.every(Boolean)) continue;
-    const x0 = Math.min(...xs, ...otherXs) - BAR_PAD;
-    const x1 = Math.max(...xs, ...otherXs) + BAR_PAD;
+    // a split's line ends at its outer branches, as PlantUML draws it; a fork's bar overhangs them (PUML-167)
+    const pad = bar.node.classifier === "split" ? 0 : BAR_PAD;
+    const x0 = Math.min(...xs, ...otherXs) - pad;
+    const x1 = Math.max(...xs, ...otherXs) + pad;
     const next = new Map<number, Route>();
     branches.forEach((i, k) => {
       if (own[k]) return;

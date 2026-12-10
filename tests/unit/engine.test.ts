@@ -1894,6 +1894,16 @@ describe("spanBars", () => {
     // the one route into the fork keeps its way
     expect(routes.get(0)!.points).toEqual([{ x: 200, y: 60 }, { x: 200, y: 100 }]);
   });
+  it("ends a split and its join at their outer branches, where a fork overhangs them (PUML-167)", () => {
+    const { placed, routes } = scene();
+    const [sf, sj] = [{ ...f, classifier: "split" }, { ...j, classifier: "split" }];
+    const split = doc(ir.nodes.map((n) => (n.id === "f" ? sf : n.id === "j" ? sj : n)), ir.edges);
+    placed[1] = at(sf, 140, 100, 120, 2);
+    placed[5] = at(sj, 140, 280, 120, 2);
+    spanBars(split, placed, routes);
+    for (const bar of [placed[1], placed[5]]) expect([bar.x, bar.x + bar.w]).toEqual([100, 300]);
+    expect(routes.get(1)!.points).toEqual([{ x: 100, y: 102 }, { x: 100, y: 160 }]);
+  });
   it("keeps a decision's branch that leaves a corner on its own route, the bar reaching its end", () => {
     const { placed, routes } = scene();
     const dc: IrNode = { ...c, kind: "decision" };
