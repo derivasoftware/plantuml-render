@@ -368,6 +368,8 @@ describe("activity notes (PUML-132)", () => {
     };
     const svg = await renderSvg(validateIr(doc));
     expect(svg).toContain('data-id="n"');
+  });
+});
 
 describe("branches that rejoin at a merge (PUML-140)", () => {
   const CORPUS = "@startuml\nstart\nif (¿Rojo?) then (sí)\n  :Parar;\nelseif (¿Ámbar?) then (sí)\n  :Frenar;\nelseif (¿Verde?) then (sí)\n  :Seguir;\nelse (no)\n  :Esperar;\nendif\n:Fin del cruce;\nstop\n@enduml\n";

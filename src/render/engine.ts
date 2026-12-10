@@ -793,13 +793,13 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
     });
     if (joined.length < 2) continue;
     const carrier = joined.reduce((a, b) => (Math.abs(b.start.x - cx) < Math.abs(a.start.x - cx) ? b : a));
-    // a carrier a few pixels off the diamond's middle goes straight down: the arrow lands beside the corner, no jog
-    // (w2:pC on !77)
-    const ax = Math.abs(carrier.start.x - cx) <= JOIN_SNAP ? carrier.start.x : cx;
+    // a carrier a few pixels off the diamond's middle leaves its node that much aside, under the corner, and goes
+    // straight in: no jog on the bar, the arrow on the corner (w2:pC on !77)
+    if (Math.abs(carrier.start.x - cx) <= JOIN_SNAP) carrier.start = { x: cx, y: carrier.start.y };
     for (const j of joined) {
       const down = { x: j.start.x, y: bar };
-      const points = j.start.x === ax ? [j.start, down] : [j.start, down, { x: ax, y: bar }];
-      if (j === carrier) points.push({ x: ax, y: top });
+      const points = j.start.x === cx ? [j.start, down] : [j.start, down, { x: cx, y: bar }];
+      if (j === carrier) points.push({ x: cx, y: top });
       // a label goes with the new way down, beside its start, as a straight flow's is (w2:p23 on !77)
       const old = j.route.label;
       const label = old ? { x: j.start.x + 6, y: j.start.y + 13, w: old.w, h: old.h } : undefined;

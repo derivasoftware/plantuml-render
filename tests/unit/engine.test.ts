@@ -1377,11 +1377,11 @@ describe("joinAtMerges", () => {
     expect([...routes.values()].filter((r) => r.head !== false)).toHaveLength(1);
   });
 
-  it("lets a carrier a few pixels off the diamond's middle go straight in, the bar ending under it", () => {
+  it("lets a carrier a few pixels off the diamond's middle leave its node under the corner and go straight in", () => {
     const routes = new Map([[0, into(50)], [1, into(197)]]);
     joinAtMerges(ir(["a", "b"]), [action("a", 50), action("b", 197), merge], routes);
-    expect(routes.get(1)?.points).toEqual([{ x: 197, y: 240 }, { x: 197, y: bar }, { x: 197, y: 300 }]);
-    expect(routes.get(0)?.points).toEqual([{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 197, y: bar }]);
+    expect(routes.get(1)?.points).toEqual([{ x: 200, y: 240 }, { x: 200, y: bar }, { x: 200, y: 300 }]);
+    expect(routes.get(0)?.points).toEqual([{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }]);
   });
 
   it("moves a joined branch's label beside its new way down, keeping its size", () => {
