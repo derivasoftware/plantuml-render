@@ -324,3 +324,49 @@ describe("activity elseif row (PUML-131)", () => {
     expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(3);
   });
 });
+
+describe("activity notes (PUML-132)", () => {
+  const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "16-notes.puml"), "utf8");
+
+  it("draws a note on the side its node names, in that node's row", async () => {
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const at = (label: string) => {
+      const id = ir.nodes.find((n) => n.label === label)!.id;
+      const m = svg.match(new RegExp(`data-id="${id}"[^>]*>[\\s\\S]*?<(?:rect|path)[^>]*?(?:x="(-?[\\d.]+)" y="(-?[\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"|d="M(-?[\\d.]+),(-?[\\d.]+))`))!;
+      return m[1] !== undefined ? { x: Number(m[1]), mid: Number(m[2]) + Number(m[4]) / 2 } : { x: Number(m[5]), mid: Number(m[6]) };
+    };
+    const leer = at("Leer");
+    const right = at("una nota corta");
+    expect(right.x).toBeGreaterThan(leer.x);
+    const procesar = at("Procesar");
+    const left = at("una nota\nde varias líneas");
+    expect(left.x).toBeLessThan(procesar.x);
+    expect(at("flotante").x).toBeGreaterThan(procesar.x);
+    // in the node's row: the note's middle is nearer its node's than the next node's
+    expect(Math.abs(right.mid - leer.mid)).toBeLessThan(Math.abs(right.mid - procesar.mid));
+    expect(Math.abs(left.mid - procesar.mid)).toBeLessThan(Math.abs(left.mid - leer.mid));
+  });
+
+  it("draws every line of a note and a floating note without a connector", async () => {
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    for (const line of ["una nota", "de varias líneas", "flotante"]) expect(svg).toContain(`>${line}<`);
+    const floating = ir.nodes.find((n) => n.label === "flotante")!.id;
+    expect(svg).not.toContain(`data-from="${floating}"`);
+    expect(svg).not.toContain(`data-to="${floating}"`);
+  });
+
+  it("accepts the before hint in a document given as render-IR", async () => {
+    const doc = {
+      ir: 1,
+      nodes: [
+        { id: "a", kind: "action", label: "a" },
+        { id: "n", kind: "note", label: "n", before: "a" },
+      ],
+      edges: [{ from: "n", to: "a", kind: "attachment" }],
+    };
+    const svg = await renderSvg(validateIr(doc));
+    expect(svg).toContain('data-id="n"');
+  });
+});

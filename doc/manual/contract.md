@@ -48,3 +48,10 @@ honours it at the top level of a diagram; inside a container the chain
 keeps its staircase (PUML-139). It is never drawn, a consumer may ignore
 it, and a document without it lays out as before (contract v1, additive;
 0.29.0).
+
+`before` (optional, on a node) is the mirror of `beside`: the node sits in
+the row of the node it names, ahead of it. The bundled frontend sets
+`beside` on a note on the right (and on a floating note) and `before` on
+a note on the left, so notes sit next to their node as in PlantUML. The
+same limits apply: honoured at the top level, never drawn, ignorable, and
+a document without it lays out as before (contract v1, additive; 0.30.0).

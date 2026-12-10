@@ -54,6 +54,17 @@ export function activityToIr(root: Node): RenderIr {
   const lanes = new Map<string, string>();
   const parents: string[] = [];
   let last: string | undefined;
+  /** A floating note's block, while its lines are read (PUML-132). */
+  let floating: { side?: string; lines: string[] } | undefined;
+  /** A note with every line of it, on the side PlantUML puts it: beside
+   * the node before it on its right (the default), ahead of it on its
+   * left; attached to that node unless it floats. */
+  const note = (lines: string[], side: string | undefined, attached: boolean) => {
+    const id = nextId("note");
+    const place = last ? (side === "left" ? { before: last } : { beside: last }) : {};
+    nodes.push({ id, kind: "note", label: lines.join("\n") || "note", parent: parents.at(-1) ?? lane, ...place });
+    if (last && attached) edges.push({ from: id, to: last, kind: "attachment" });
+  };
   const loops: { exits: Open[] }[] = [];
   let title: string | undefined;
 
@@ -109,6 +120,13 @@ export function activityToIr(root: Node): RenderIr {
         return;
       }
       case "activity_control": {
+        // a floating note's block ends at `end note`, which the grammar reads
+        // as the `end` control (PUML-132)
+        if (floating && /^end\s*note$/i.test(node.text.trim())) {
+          note(floating.lines, floating.side, false);
+          floating = undefined;
+          return;
+        }
         const word = node.text.trim().split(/\s+/)[0];
         if (word === "start") add("start", "");
         else if (word === "stop" || word === "end") {
@@ -271,9 +289,26 @@ export function activityToIr(root: Node): RenderIr {
       case "note_statement": {
         const text = node.childForFieldName("text")?.text.trim();
         const body = node.namedChildren.filter((c) => c.type === "raw_line").map((c) => c.text.trim());
-        const id = nextId("note");
-        nodes.push({ id, kind: "note", label: text ?? body[0] ?? "note", sections: body.length > 1 ? [body.slice(1)] : undefined, parent: parents.at(-1) ?? lane });
-        if (last) edges.push({ from: id, to: last, kind: "attachment" });
+        const side = node.namedChildren.find((c) => c.type === "note_position")?.text.trim().toLowerCase();
+        note(text !== undefined ? [text] : body, side, true);
+        return;
+      }
+      case "raw_line": {
+        // The grammar leaves a floating note as raw lines (PUML-132): one
+        // line, or a block closed by `end note`. It sits beside what comes
+        // before it, joined to nothing.
+        const line = node.text.trim();
+        if (floating) {
+          if (/^end\s*note$/i.test(line)) {
+            note(floating.lines, floating.side, false);
+            floating = undefined;
+          } else floating.lines.push(line);
+          return;
+        }
+        const m = /^floating\s+note(?:\s+(left|right|top|bottom))?\s*(?::\s*(.*))?$/i.exec(line);
+        if (!m) return;
+        if (m[2] !== undefined) note([m[2].trim()], m[1]?.toLowerCase(), false);
+        else floating = { side: m[1]?.toLowerCase(), lines: [] };
         return;
       }
       default:

@@ -453,13 +453,17 @@ export function toElk(ir: RenderIr): ElkGraph {
   // A node laid out beside another (PUML-131) shares its row: the edge
   // between the two cannot be a layered edge, which always goes down a
   // layer, so it is left out of ELK and drawn straight across afterwards.
+  // The same holds for a note `beside` or `before` the node it is attached
+  // to (PUML-132): the edge between the two runs across the row, either way.
   const across = new Set<number>();
+  const rowmate = (n: IrNode | undefined) => n?.beside ?? n?.before;
   ir.edges.forEach((e, i) => {
+    const from = byId.get(e.from);
     const to = byId.get(e.to);
     // Top level only: inside a container ELK lays the hierarchy out in one
     // pass and drops the in-layer order, so the row would come out mirrored
     // (PUML-139); there the chain keeps its staircase.
-    if (to?.beside === e.from && !to.parent && !byId.get(e.from)?.parent) across.add(i);
+    if ((rowmate(to) === e.from || rowmate(from) === e.to) && !to?.parent && !from?.parent) across.add(i);
   });
   ir.edges.forEach((e, i) => {
     if (across.has(i)) return;
@@ -516,6 +520,15 @@ export function toElk(ir: RenderIr): ElkGraph {
       linked.add(a);
       linked.add(b);
       if (a !== b) rep.set(find(a), find(b));
+    }
+    // a node laid out in another's row is one piece with it, though no
+    // layered edge joins them (PUML-131, PUML-132)
+    for (const c of children) {
+      const mate = rowmate(c);
+      if (!mate || !rep.has(mate)) continue;
+      linked.add(c.id);
+      linked.add(mate);
+      if (find(c.id) !== find(mate)) rep.set(find(c.id), find(mate));
     }
     const groups = new Map<string, IrNode[]>();
     for (const c of children) (groups.get(find(c.id)) ?? groups.set(find(c.id), []).get(find(c.id))!).push(c);
@@ -593,27 +606,32 @@ export function toElk(ir: RenderIr): ElkGraph {
       layoutOptions: { "elk.layered.priority.straightness": "100", "elk.layered.priority.direction": "100" },
     } as ElkExtendedEdge);
   });
-  // A row of nodes `beside` one another hangs from whatever comes into the
-  // first of them, by invisible edges, so it lands in that node's layer.
-  // Model order (LAYOUT_OPTIONS) keeps it in order, left to right: of the
-  // edges leaving one node, the first written goes left, and the hanging
-  // edges are listed after the edge into the row's first node.
+  // A row of nodes `beside` or `before` one another hangs from whatever
+  // comes into the node the row grows from, by invisible edges, so it lands
+  // in that node's layer. Its side within the layer comes from model order
+  // (LAYOUT_OPTIONS): of the edges leaving one node, the first written goes
+  // left, so a node before its mate hangs by an edge listed ahead of all
+  // the others, and one beside it by an edge listed after them. ELK's
+  // in-layer constraints would say it directly but elkjs ignores them.
   const rowHead = (id: string): string => {
     const seen = new Set<string>();
     let cur = id;
-    while (byId.get(cur)?.beside && !seen.has(cur)) {
+    while (rowmate(byId.get(cur)) && !seen.has(cur)) {
       seen.add(cur);
-      cur = byId.get(cur)!.beside!;
+      cur = rowmate(byId.get(cur))!;
     }
     return cur;
   };
   ir.nodes.forEach((n, k) => {
-    const host = n.beside ? hostOf.get(n.id) : undefined;
-    if (host !== root || hostOf.get(n.beside!) !== host) return;
+    const mate = rowmate(n);
+    const host = mate ? hostOf.get(n.id) : undefined;
+    if (host !== root || hostOf.get(mate!) !== host) return;
     const head = rowHead(n.id);
     ir.edges.forEach((e, j) => {
       if (e.to !== head || across.has(j) || hostOf.get(e.from) !== host) return;
-      host.edges!.push({ id: `b${k}_${j}`, sources: [e.from], targets: [n.id] } as ElkExtendedEdge);
+      const hang = { id: `b${k}_${j}`, sources: [e.from], targets: [n.id] } as ElkExtendedEdge;
+      if (n.before) host.edges!.unshift(hang);
+      else host.edges!.push(hang);
     });
   });
   // A port is part of its owner's boundary, so an edge between a port and

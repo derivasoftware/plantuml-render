@@ -167,6 +167,28 @@ describe("activityToIr", () => {
     ]);
   });
 
+  it("puts a note on the side it names, with every line of it, attached to the node before it", () => {
+    const ir = toIr(":a;", "note right: short", ":b;", "note left", "  one", "  two", "end note");
+    const notes = ir.nodes.filter((n) => n.kind === "note");
+    expect(notes).toMatchObject([
+      { label: "short", beside: "action-1" },
+      { label: "one\ntwo", before: "action-2" },
+    ]);
+    expect(ir.edges.filter((e) => e.kind === "attachment")).toEqual([
+      { from: notes[0].id, to: "action-1", kind: "attachment" },
+      { from: notes[1].id, to: "action-2", kind: "attachment" },
+    ]);
+  });
+
+  it("draws a floating note, one line or a block, beside the node before it and joined to nothing", () => {
+    const ir = toIr(":a;", "floating note right: free", ":b;", "floating note left", "  first", "  second", "end note");
+    expect(ir.nodes.filter((n) => n.kind === "note")).toMatchObject([
+      { label: "free", beside: "action-1" },
+      { label: "first\nsecond", before: "action-2" },
+    ]);
+    expect(ir.edges.some((e) => e.kind === "attachment")).toBe(false);
+  });
+
   it("lays each elseif decision beside the one before it, and nothing else", () => {
     const ir = toIr("if (a?) then (yes)", ":a;", "elseif (b?) then (yes)", ":b;", "elseif (c?) then (yes)", ":c;", "else (no)", ":d;", "endif");
     const decisions = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge");
@@ -308,9 +330,11 @@ describe("activityToIr", () => {
     ]);
   });
 
-  it("splits a block note into a label and a section", () => {
+  it("keeps every line of a block note in its label, one per line", () => {
     const ir = toIr(":a;", "note left", "line1", "line2", "line3", "end note");
-    expect(ir.nodes.find((n) => n.kind === "note")).toMatchObject({ label: "line1", sections: [["line2", "line3"]] });
+    const note = ir.nodes.find((n) => n.kind === "note");
+    expect(note).toMatchObject({ label: "line1\nline2\nline3" });
+    expect(note?.sections).toBeUndefined();
   });
 
   it("leaves a one-line block note without sections", () => {
