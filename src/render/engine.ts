@@ -952,9 +952,9 @@ export function branchCorners(ir: RenderIr): Map<number, "west" | "east"> {
   const at = index;
   const exits = new Set(loopExits(ir).flatMap((l) => l.exits));
   const inRow = new Set(ir.nodes.flatMap((n) => [n.beside, n.before].filter((x): x is string => !!x).concat(n.beside || n.before ? [n.id] : [])));
+  const backs = ir.edges.filter((e) => e.kind === "flow" && (at.get(e.to) ?? 0) < (at.get(e.from) ?? 0));
   for (const d of ir.nodes) {
     if (d.kind !== "decision" || d.classifier === "merge" || inRow.has(d.id)) continue;
-    const backs = ir.edges.filter((e) => e.kind === "flow" && (at.get(e.to) ?? 0) < (at.get(e.from) ?? 0));
     const closes = backs.some((b) => b.from === d.id || b.to === d.id || ir.edges.some((e) => e.from === d.id && e.to === b.from));
     if (closes) continue;
     const branches = ir.edges.flatMap((e, i) => (e.from === d.id && e.kind === "flow" ? [i] : []));
