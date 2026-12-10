@@ -3,7 +3,7 @@
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
-// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses
+// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross
 import { describe, expect, it } from "vitest";
 
 import {
@@ -25,6 +25,7 @@ import {
   BACK_GAP,
   loopBackRoutes,
   segmentCrosses,
+  routesCross,
   labelBox,
   layout,
   layoutLanes,
@@ -1467,15 +1468,30 @@ describe("loopBackRoutes", () => {
   it("goes round the left when a node beside the target takes the right, and keeps its route when both sides are taken", () => {
     const cond = at("c", "decision", 80, 0, 60, 20);
     const body = at("b", "action", 80, 60);
-    const right = at("r", "action", 160, 0, 40, 20);
+    const right = at("r", "action", 150, 0, 40, 20); // on the right lane, not in the loop
     const routes = new Map([[1, elk]]);
     loopBackRoutes(ir([cond, body, right], [flow("c", "b"), flow("b", "c")]), [cond, body, right], routes);
     const x = 80 - BACK_GAP;
     expect(routes.get(1)?.points).toEqual([{ x: 110, y: 100 }, { x: 110, y: 108 }, { x, y: 108 }, { x, y: 10 }, { x: 80, y: 10 }]);
-    const left = at("l", "action", 20, 0, 40, 20);
+    const left = at("l", "action", 50, 0, 25, 20); // on the left lane
     const boxed = new Map([[1, elk]]);
     loopBackRoutes(ir([cond, body, right, left], [flow("c", "b"), flow("b", "c")]), [cond, body, right, left], boxed);
     expect(boxed.get(1)).toBe(elk);
+  });
+
+  it("runs beside the loop's own nodes, not past a neighbour, and refuses a side where it would cross another edge", () => {
+    const cond = at("c", "decision", 80, 0, 60, 20);
+    const body = at("b", "action", 80, 60);
+    const after = at("n", "action", 200, 60); // the loop's exit, beside the body
+    const edges = [flow("c", "b"), flow("b", "c"), flow("c", "n")];
+    const free = new Map([[1, elk]]);
+    loopBackRoutes(ir([cond, body, after], edges), [cond, body, after], free);
+    expect(free.get(1)?.points[2].x).toBe(140 + BACK_GAP); // not past n
+    // the exit runs down under the body's drop: the right side would cross it, so the left
+    const below = { points: [{ x: 140, y: 10 }, { x: 170, y: 10 }, { x: 170, y: 200 }] };
+    const routes = new Map([[1, elk], [2, below]]);
+    loopBackRoutes(ir([cond, body, after], edges), [cond, body, after], routes);
+    expect(routes.get(1)?.points[2].x).toBe(80 - BACK_GAP);
   });
 
   it("leaves a diagram without a decision, such as a state machine, as it was", () => {
@@ -1494,5 +1510,16 @@ describe("segmentCrosses", () => {
     expect(segmentCrosses([n], 0, 20, 40, 20, [n])).toBe(false);
     expect(segmentCrosses([n], 30, 0, 30, 40, [])).toBe(false);
     expect(segmentCrosses([n], 0, 5, 40, 5, [])).toBe(false);
+  });
+});
+
+describe("routesCross", () => {
+  const h = [{ x: 0, y: 10 }, { x: 40, y: 10 }];
+  it("counts a crossing and a run along the same line, not a meeting at an end", () => {
+    expect(routesCross(h, [{ x: 20, y: 0 }, { x: 20, y: 30 }])).toBe(true);
+    expect(routesCross(h, [{ x: 30, y: 10 }, { x: 60, y: 10 }])).toBe(true);
+    expect(routesCross(h, [{ x: 40, y: 10 }, { x: 40, y: 30 }])).toBe(false);
+    expect(routesCross(h, [{ x: 20, y: 10 }, { x: 20, y: 30 }])).toBe(false);
+    expect(routesCross(h, [{ x: 50, y: 0 }, { x: 50, y: 30 }])).toBe(false);
   });
 });

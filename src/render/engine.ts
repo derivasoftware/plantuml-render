@@ -758,12 +758,12 @@ const BACK_STEP = 10;
  * into its target's bottom, where the loop leaves (a while's decision, a
  * repeat's entry diamond), or out of a merge's top corner, where the
  * branches come in. PlantUML leaves the body from below, a diamond from its
- * right corner, runs up a channel just right of everything it passes and
+ * right corner, runs up a channel just right of the loop's own nodes and
  * enters the loop's node from the right; a source already right of its
  * target goes straight up and turns in. Inner loops take the inner channels;
  * when the right side is taken (another fork branch beside the loop), the
- * mirror on the left. A way back that crosses another node either way keeps
- * its route; diagrams without a decision (state machines) are left as they
+ * mirror on the left. A way back that would cross a node or another edge's
+ * route on both sides keeps its route; diagrams without a decision (state machines) are left as they
  * were. Its label sits beside the route's first point, the branch-label rule.
  */
 export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
@@ -778,8 +778,26 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
   for (const { edge, index, s, t } of backs) {
     const ty = Math.round(t.y + t.h / 2);
     const sx = Math.round(s.x + s.w / 2);
+    // the loop's own nodes: on a path from its target to its source that does not take the way back (w2:p23)
+    const reach = (from: string, next: (e: IrEdge) => [string, string]) => {
+      const seen = new Set([from]);
+      for (const stack = [from]; stack.length; ) {
+        const at = stack.pop()!;
+        ir.edges.forEach((e, i) => {
+          const [a, b] = next(e);
+          if (i !== index && e.kind === "flow" && a === at && !seen.has(b)) seen.add(b) && stack.push(b);
+        });
+      }
+      return seen;
+    };
+    const down = reach(t.node.id, (e) => [e.from, e.to]);
+    const up = reach(s.node.id, (e) => [e.to, e.from]);
+    const own = leaves.filter((p) => down.has(p.node.id) && up.has(p.node.id));
+    // through no node and across no other edge's route (code-f3 and w2:pC on !78)
+    const others = [...routes].filter(([i]) => i !== index).map(([, r]) => r.points);
     const clear = (points: { x: number; y: number }[]) =>
-      points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t]));
+      points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t])) &&
+      !others.some((route) => routesCross(points, route));
     const set = (points: { x: number; y: number }[]) => {
       // the label beside the route's first point, as a branch's is (the PUML-133 rule)
       const first = points[0];
@@ -805,8 +823,9 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
       const y0 = start[start.length - 1].y;
       const into = { x: edgeOf(t), y: ty };
       const far = (...xs: number[]) => (dir > 0 ? Math.max(...xs) : Math.min(...xs));
-      // outside every node it passes and every inner loop's channel
-      const passed = leaves.filter((p) => p.y < y0 && p.y + p.h > ty).map(edgeOf);
+      // just outside the loop's own nodes (the frontend emits them from its target to its source) and its inner
+      // loops' channels: beside the loop, not outside its neighbours
+      const passed = own.map(edgeOf);
       const inner = taken.filter((c) => c.y0 < y0 && c.y1 > ty && Math.sign(c.x - into.x) === dir).map((c) => c.x + dir * (BACK_STEP - BACK_GAP));
       const x = far(edgeOf(s), into.x, ...passed, ...inner) + dir * BACK_GAP;
       const points = [...start, { x, y: y0 }, { x, y: ty }, into];
@@ -816,6 +835,25 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
       break;
     }
   }
+}
+
+/** Whether two orthogonal routes cross or run along each other; meeting only at an end does not count. */
+export function routesCross(a: { x: number; y: number }[], b: { x: number; y: number }[]): boolean {
+  const segs = (r: { x: number; y: number }[]) => r.slice(1).map((p, i) => [r[i], p] as const);
+  const within = (v: number, p: number, q: number) => v > Math.min(p, q) && v < Math.max(p, q);
+  const overlap = (p0: number, p1: number, q0: number, q1: number) => Math.min(Math.max(p0, p1), Math.max(q0, q1)) > Math.max(Math.min(p0, p1), Math.min(q0, q1));
+  return segs(a).some(([a0, a1]) =>
+    segs(b).some(([b0, b1]) => {
+      const av = a0.x === a1.x;
+      const bv = b0.x === b1.x;
+      if (av !== bv) {
+        const [v0, v1, h0, h1] = av ? [a0, a1, b0, b1] : [b0, b1, a0, a1];
+        return within(v0.x, h0.x, h1.x) && within(h0.y, v0.y, v1.y);
+      }
+      // the same direction: an overlap of some length on one line
+      return av ? a0.x === b0.x && overlap(a0.y, a1.y, b0.y, b1.y) : a0.y === b0.y && overlap(a0.x, a1.x, b0.x, b1.x);
+    }),
+  );
 }
 
 /** Whether an axis-parallel segment passes through any node but those skipped. */

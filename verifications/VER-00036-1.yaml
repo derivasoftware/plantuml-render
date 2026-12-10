@@ -12,4 +12,5 @@ verification:
     - tests/integration/activity.test.ts::meet on one bar above the merge diamond, and one arrowhead enters it
     - tests/integration/activity.test.ts::leaves a while's body from below and enters its decision from the side, not where the loop leaves
     - tests/integration/activity.test.ts::never leaves the merge of an if inside a while from its top corner, where the branches enter
+    - tests/integration/activity.test.ts::enters its loop's node from the side and crosses no other edge, in every loop of the corpus
   status: DRAFT

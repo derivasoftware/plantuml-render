@@ -48,6 +48,9 @@ namespace render.engine {
   class loopBackRoutes <<function>> {
     + loopBackRoutes()
   }
+  class routesCross <<function>> {
+    + routesCross()
+  }
   class segmentCrosses <<function>> {
     + segmentCrosses()
   }

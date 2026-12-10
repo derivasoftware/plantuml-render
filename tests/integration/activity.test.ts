@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { renderSvg } from "../../src/render/engine.js";
+import { renderSvg, routesCross } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
@@ -404,6 +404,24 @@ describe("a loop's way back (PUML-141)", () => {
     expect(end.y).toBe(Math.round((d.y0 + d.y1) / 2));
     expect(end.x === d.x1 || end.x === d.x0).toBe(true);
     expect(back[1].y).toBeGreaterThan(back[0].y); // down out of the body first
+  });
+
+  it("enters its loop's node from the side and crosses no other edge, in every loop of the corpus", async () => {
+    for (const name of ["06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
+      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const ir = await pumlToIr(SRC);
+      const svg = await renderSvg(ir);
+      const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
+      const all = ir.edges.filter((e) => e.kind === "flow").map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
+      const backs = all.filter(({ e }) => order.get(e.to)! < order.get(e.from)!);
+      expect(backs.length, name).toBeGreaterThan(0);
+      for (const back of backs) {
+        const [a, b] = back.p.slice(-2);
+        expect(a.y, `${name}: ${back.e.from}>${back.e.to} in from the side`).toBe(b.y);
+        for (const other of all)
+          if (other !== back) expect(routesCross(back.p, other.p), `${name}: ${back.e.from}>${back.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
+      }
+    }
   });
 
   it("never leaves the merge of an if inside a while from its top corner, where the branches enter", async () => {
