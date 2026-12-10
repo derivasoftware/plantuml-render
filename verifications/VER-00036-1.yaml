@@ -23,4 +23,5 @@ verification:
     - tests/integration/activity.test.ts::leave the diamond's left and right corners, a switch's middle one its bottom, crossing nothing
     - tests/integration/activity.test.ts::keeps the branch with actions below the decision and takes the empty one out of the right corner
     - tests/integration/activity.test.ts::centres an if's merge, or what follows a while, under its decision, crossing nothing
+    - tests/integration/activity.test.ts::span every branch, each branch one straight piece at its node's centre, crossing nothing
   status: DRAFT

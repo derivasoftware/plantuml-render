@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +37,7 @@ import {
   borderPiece,
   branchCorners,
   onAxis,
+  spanBars,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1846,5 +1847,47 @@ describe("onAxis", () => {
     const p2 = [at(d, 200, 0, 100, 40), at({ ...b, kind: "decision", beside: "d" }, 350, 0, 100, 40), at(a, 50, 100, 100, 40), at(m, 390, 200, 20, 20)];
     onAxis(row, p2, new Map());
     expect(p2[3].x).toBe(390);
+  });
+});
+
+describe("spanBars", () => {
+  // a fork bar 120 px wide at x 140..260, y 100; branches a, b, c centred at 100, 200, 300 below it; their join at y 300
+  const f: IrNode = { id: "f", kind: "bar", label: "", classifier: "fork" };
+  const j: IrNode = { id: "j", kind: "bar", label: "", classifier: "join" };
+  const s0: IrNode = { id: "s", kind: "action", label: "s" };
+  const [a, b, c] = ["a", "b", "c"].map((id): IrNode => ({ id, kind: "action", label: id }));
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const ir = doc([s0, f, a, b, c, j], [flow("s", "f"), flow("f", "a"), flow("f", "b"), flow("f", "c"), flow("a", "j"), flow("b", "j"), flow("c", "j")]);
+  const scene = () => {
+    const placed = [at(s0, 170, 20, 60, 40), at(f, 140, 100, 120, 6), at(a, 70, 160, 60, 40), at(b, 170, 160, 60, 40), at(c, 270, 160, 60, 40), at(j, 140, 280, 120, 6)];
+    const routes = new Map([
+      [0, { points: [{ x: 200, y: 60 }, { x: 200, y: 100 }] }],
+      [1, { points: [{ x: 160, y: 106 }, { x: 160, y: 130 }, { x: 100, y: 130 }, { x: 100, y: 160 }] }],
+      [2, { points: [{ x: 200, y: 106 }, { x: 200, y: 160 }] }],
+      [3, { points: [{ x: 240, y: 106 }, { x: 240, y: 130 }, { x: 300, y: 130 }, { x: 300, y: 160 }] }],
+      [4, { points: [{ x: 100, y: 200 }, { x: 100, y: 250 }, { x: 160, y: 250 }, { x: 160, y: 280 }] }],
+      [5, { points: [{ x: 200, y: 200 }, { x: 200, y: 280 }] }],
+      [6, { points: [{ x: 300, y: 200 }, { x: 300, y: 250 }, { x: 240, y: 250 }, { x: 240, y: 280 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("widens a fork and its join across their branches, each branch one straight piece at its node's centre (PUML-150)", () => {
+    const { placed, routes } = scene();
+    spanBars(ir, placed, routes);
+    for (const bar of [placed[1], placed[5]]) expect([bar.x, bar.x + bar.w]).toEqual([88, 312]);
+    expect(routes.get(1)!.points).toEqual([{ x: 100, y: 106 }, { x: 100, y: 160 }]);
+    expect(routes.get(3)!.points).toEqual([{ x: 300, y: 106 }, { x: 300, y: 160 }]);
+    expect(routes.get(4)!.points).toEqual([{ x: 100, y: 200 }, { x: 100, y: 280 }]);
+    expect(routes.get(6)!.points).toEqual([{ x: 300, y: 200 }, { x: 300, y: 280 }]);
+    // the one route into the fork keeps its way
+    expect(routes.get(0)!.points).toEqual([{ x: 200, y: 60 }, { x: 200, y: 100 }]);
+  });
+  it("leaves a bar as it was when widening it would overlap a node", () => {
+    const { placed, routes } = scene();
+    const o: IrNode = { id: "o", kind: "action", label: "o" };
+    placed.push(at(o, 290, 95, 40, 20));
+    const before = JSON.stringify([placed[1], routes.get(1), routes.get(3)]);
+    spanBars(doc([...ir.nodes, o], ir.edges), placed, routes);
+    expect(JSON.stringify([placed[1], routes.get(1), routes.get(3)])).toBe(before);
   });
 });

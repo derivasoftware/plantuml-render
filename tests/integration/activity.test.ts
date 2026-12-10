@@ -668,3 +668,34 @@ describe("the merge and what follows on the decision's axis (PUML-149)", () => {
     }
   });
 });
+
+describe("a fork's or a split's bars (PUML-150)", () => {
+  it("span every branch, each branch one straight piece at its node's centre, crossing nothing", async () => {
+    for (const name of ["11-fork", "13-split"]) {
+      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const ir = await pumlToIr(SRC);
+      const { placed, routes } = await flowLayout(ir);
+      const at = (id: string) => placed.find((q) => q.node.id === id)!;
+      const leaves = placed.filter((q) => q.node.kind !== "container");
+      for (const bar of placed.filter((q) => q.node.kind === "bar")) {
+        const outs = ir.edges.flatMap((e, i) => (e.from === bar.node.id ? [i] : []));
+        const ins = ir.edges.flatMap((e, i) => (e.to === bar.node.id ? [i] : []));
+        const [branches, end] = outs.length > 1 ? [outs, (i: number) => at(ir.edges[i].to)] : [ins, (i: number) => at(ir.edges[i].from)];
+        for (const i of branches) {
+          const n = end(i);
+          const cx = n.x + n.w / 2;
+          const pts = routes.get(i)!.points;
+          expect(pts, `${name}: ${ir.edges[i].from}>${ir.edges[i].to} straight`).toHaveLength(2);
+          expect(pts[0].x === cx && pts[1].x === cx, `${name}: at ${n.node.label}'s centre`).toBe(true);
+          expect(bar.x <= cx && cx <= bar.x + bar.w, `${name}: the bar reaches ${n.node.label}`).toBe(true);
+        }
+      }
+      for (const [i, r] of routes) {
+        const e = ir.edges[i];
+        for (let k = 1; k < r.points.length; k++)
+          expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${name}: ${e.from}>${e.to}`).toBe(false);
+        for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${name}: ${e.from}>${e.to} x ${j}`).toBe(false);
+      }
+    }
+  });
+});
