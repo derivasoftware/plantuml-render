@@ -134,8 +134,11 @@ export async function renderSvg(input: unknown, opts: RenderOptions = {}): Promi
     joinAtMerges(ir, lanes.placed, lanes.routes);
     return emit(ir, lanes.placed, lanes.routes, opts.tokens);
   }
-  const { placed, routes } = await layout(ir);
-  loopBackRoutes(ir, placed, routes);
+  // what follows a while goes below its loop: layout-only edges, dropped once the layout is done (PUML-144)
+  const hints = exitHints(ir);
+  const { placed, routes } = await layout(hints.length ? { ...ir, edges: [...ir.edges, ...hints] } : ir);
+  for (const i of [...routes.keys()]) if (i >= ir.edges.length) routes.delete(i);
+  loopRoutes(ir, placed, routes);
   joinAtMerges(ir, placed, routes);
   if (opts.positions && Object.keys(opts.positions).length > 0) {
     // Dragged nodes leave the router's polylines behind: edges fall back
@@ -782,21 +785,8 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
   for (const { edge, index, s, t } of backs) {
     const ty = Math.round(t.y + t.h / 2);
     const sx = Math.round(s.x + s.w / 2);
-    // the loop's own nodes: on a path from its target to its source that does not take the way back (w2:p23)
-    const reach = (from: string, next: (e: IrEdge) => [string, string]) => {
-      const seen = new Set([from]);
-      for (const stack = [from]; stack.length; ) {
-        const at = stack.pop()!;
-        ir.edges.forEach((e, i) => {
-          const [a, b] = next(e);
-          if (i !== index && e.kind === "flow" && a === at && !seen.has(b)) seen.add(b) && stack.push(b);
-        });
-      }
-      return seen;
-    };
-    const down = reach(t.node.id, (e) => [e.from, e.to]);
-    const up = reach(s.node.id, (e) => [e.to, e.from]);
-    const own = leaves.filter((p) => down.has(p.node.id) && up.has(p.node.id));
+    const mine = loopNodes(ir, index);
+    const own = leaves.filter((p) => mine.has(p.node.id));
     // through no node and across no other edge's route (code-f3 and w2:pC on !78)
     const others = [...routes].filter(([i]) => i !== index).map(([, r]) => r.points);
     const clear = (points: { x: number; y: number }[]) =>
@@ -839,6 +829,137 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
       break;
     }
   }
+}
+
+/** A loop's own nodes: those on a path from its way back's target to its source that does not take the way back
+ * itself (w2:p23 on !78), the way back being the flow at `back`. */
+export function loopNodes(ir: RenderIr, back: number): Set<string> {
+  const edge = ir.edges[back];
+  const reach = (from: string, next: (e: IrEdge) => [string, string]) => {
+    const seen = new Set([from]);
+    for (const stack = [from]; stack.length; ) {
+      const at = stack.pop()!;
+      ir.edges.forEach((e, i) => {
+        const [a, b] = next(e);
+        if (i !== back && e.kind === "flow" && a === at && !seen.has(b)) seen.add(b) && stack.push(b);
+      });
+    }
+    return seen;
+  };
+  const down = reach(edge.to, (e) => [e.from, e.to]);
+  const up = reach(edge.from, (e) => [e.to, e.from]);
+  return new Set([...down].filter((id) => up.has(id)));
+}
+
+/**
+ * The flows that leave a loop for what follows it (PUML-144): a while's exit
+ * and a break, each from one of the loop's own nodes other than a repeat's
+ * condition (which goes straight down) to a node the
+ * frontend emitted after the loop. With them, the way back's index and the
+ * loop's own nodes. Activity only: a way back is a flow into an earlier node,
+ * the frontends emitting nodes in source order.
+ */
+export function loopExits(ir: RenderIr): { back: number; own: Set<string>; exits: number[] }[] {
+  if (!ir.nodes.some((n) => n.kind === "decision")) return [];
+  const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
+  const out: { back: number; own: Set<string>; exits: number[] }[] = [];
+  ir.edges.forEach((edge, back) => {
+    if (edge.kind !== "flow" || !(order.get(edge.to)! < order.get(edge.from)!)) return;
+    const own = loopNodes(ir, back);
+    const last = order.get(edge.from)!;
+    // a repeat's condition is the way back's source, or (a backward repeat) leads straight to it: its exit goes
+    // straight down; a while's decision is the way back's target and leaves down the left
+    const condition = (id: string) =>
+      id !== edge.to && (id === edge.from || ir.edges.some((e, i) => i !== back && e.kind === "flow" && e.from === id && e.to === edge.from));
+    const exits = ir.edges.flatMap((e, i) =>
+      e.kind === "flow" && own.has(e.from) && !condition(e.from) && !own.has(e.to) && order.get(e.to)! > last ? [i] : [],
+    );
+    out.push({ back, own, exits });
+  });
+  // inner loops first: an exit that leaves both is drawn for the one it leaves first
+  return out.sort((a, b) => a.own.size - b.own.size);
+}
+
+/** Layout-only edges that put what follows a while below its loop, not beside its body (PUML-144): one from the
+ * way back's source to each exit's target of a loop whose way back enters a decision. Dropped after layout. */
+export function exitHints(ir: RenderIr): IrEdge[] {
+  const byId = new Map(ir.nodes.map((n) => [n.id, n]));
+  return loopExits(ir).flatMap(({ back, exits }) => {
+    const way = ir.edges[back];
+    if (byId.get(way.to)?.kind !== "decision") return [];
+    return exits.filter((i) => ir.edges[i].from === way.to).map((i) => ({ from: way.from, to: ir.edges[i].to, kind: "flow" as const }));
+  });
+}
+
+/**
+ * A loop's exits leave down its left (PUML-144), as PlantUML draws them:
+ * from their decision's left corner (a box's bottom, then a short drop), left
+ * to a channel just outside the loop's own nodes, down to JOIN_GAP above
+ * their target and into its top middle. That leaves the loop's right to its
+ * way back. An exit that would cross a node or another edge's route keeps its
+ * route; one into a merge ends level and then down, so the merge's bar
+ * takes it (PUML-143). Its label sits beside its first point (PUML-133's rule).
+ */
+export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, skip: Set<number> = new Set()): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const done = new Set<number>();
+  const taken: { x: number; y0: number; y1: number }[] = [];
+  for (const { back, own, exits } of loopExits(ir)) {
+    if (skip.has(back)) continue;
+    const ownPlaced = leaves.filter((p) => own.has(p.node.id));
+    for (const index of exits) {
+      if (done.has(index)) continue;
+      done.add(index);
+      const edge = ir.edges[index];
+      const s = byId.get(edge.from);
+      const t = byId.get(edge.to);
+      if (!s || !t || !routes.has(index)) continue;
+      const start =
+        s.node.kind === "decision"
+          ? [{ x: s.x, y: Math.round(s.y + s.h / 2) }]
+          : [{ x: Math.round(s.x + s.w / 2), y: s.y + s.h }, { x: Math.round(s.x + s.w / 2), y: s.y + s.h + JOIN_DROP }];
+      const y0 = start[start.length - 1].y;
+      const y1 = t.y - JOIN_GAP;
+      if (y1 <= y0) continue;
+      const inner = taken.filter((c) => c.y0 < y1 && c.y1 > y0).map((c) => c.x - BACK_STEP + BACK_GAP);
+      const x = Math.min(s.x, ...ownPlaced.map((p) => p.x), ...inner) - BACK_GAP;
+      const tx = Math.round(t.x + t.w / 2);
+      const points = [...start, { x, y: y0 }, { x, y: y1 }, { x: tx, y: y1 }, { x: tx, y: t.y }];
+      const others = [...routes].filter(([i]) => i !== index).map(([, r]) => r.points);
+      const clear =
+        points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t])) &&
+        !others.some((r) => routesCross(points, r));
+      if (!clear) continue;
+      taken.push({ x, y0, y1 });
+      const w = (edge.label?.length ?? 0) * LABEL_CHAR_W;
+      const label = edge.label ? { x: points[0].x - 4 - w, y: points[0].y - 4, w, h: LABEL_H } : undefined;
+      routes.set(index, { ...routes.get(index)!, points, label });
+    }
+  }
+}
+
+/**
+ * A loop's exits down its left, then its way back up a side (PUML-141, PUML-144).
+ * A loop whose way back finds no side once its exits run down the left (19: the
+ * other fork branch takes the right) keeps its exits as the layout drew them,
+ * and its way back takes the left as before.
+ */
+export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const before = [...routes].map(([i, r]) => [i, { ...r, points: [...r.points] }] as const);
+  const run = (skip: Set<number>) => {
+    routes.clear();
+    for (const [i, r] of before) routes.set(i, { ...r, points: [...r.points] });
+    exitRoutes(ir, placed, routes, skip);
+    loopBackRoutes(ir, placed, routes);
+  };
+  run(new Set());
+  const fromSide = (i: number) => {
+    const p = routes.get(i)?.points ?? [];
+    return p.length >= 2 && p[p.length - 2].y === p[p.length - 1].y;
+  };
+  const stuck = loopExits(ir).filter((l) => l.exits.length && routes.has(l.back) && !fromSide(l.back)).map((l) => l.back);
+  if (stuck.length) run(new Set(stuck));
 }
 
 /** Whether two orthogonal routes cross or run along each other; meeting only at an end does not count. */
@@ -964,10 +1085,10 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
     // straight in: no jog on the bar, the arrow on the corner (w2:pC on !77)
     if (carrier.points.length === 2 && Math.abs(carrier.points[0].x - cx) <= JOIN_SNAP)
       carrier.points = [{ x: cx, y: carrier.points[0].y }, { x: cx, y: bar }];
-    // a carrier on its own route that far off the middle moves its last way down under the corner
+    // a carrier on its own route cut at the bar, that far off the middle, moves its last way down under the corner
     else if (carrier.own && Math.abs(carrier.near - cx) <= JOIN_SNAP) {
       const n = carrier.points.length;
-      if (n >= 3 && carrier.points[n - 2].x === carrier.points[n - 1].x)
+      if (n >= 3 && carrier.points[n - 1].x === carrier.near && carrier.points[n - 2].x === carrier.points[n - 1].x)
         carrier.points = [...carrier.points.slice(0, n - 2), { x: cx, y: carrier.points[n - 2].y }, { x: cx, y: bar }];
     }
     for (const k of joined) {
