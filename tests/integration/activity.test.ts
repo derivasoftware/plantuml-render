@@ -387,6 +387,24 @@ describe("branches that rejoin at a merge (PUML-140)", () => {
   });
 });
 
+describe("a break's branch that cannot drop straight to the merge (PUML-143)", () => {
+  it("joins the others on the level its own route already runs, and one arrowhead enters the merge", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "08-repeat-break.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const last = ir.nodes.filter((n) => n.classifier === "merge").at(-1)!.id;
+    const into = [...svg.matchAll(new RegExp(`data-to="${last}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?/>`, "g"))];
+    expect(into).toHaveLength(2);
+    expect(into.filter((m) => m[2])).toHaveLength(1);
+    // both reach the same level before the merge
+    const levels = into.map((m) => {
+      const ys = [...m[1].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) => Number(p[2]));
+      return m[2] ? ys[ys.length - 2] : ys[ys.length - 1];
+    });
+    expect(new Set(levels).size).toBe(1);
+  });
+});
+
 describe("a loop's way back (PUML-141)", () => {
   const edgePath = (svg: string, from: string, to: string) =>
     new RegExp(`data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`).exec(svg)?.[1] ?? "";

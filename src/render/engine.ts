@@ -894,33 +894,91 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
     if (merge.node.kind !== "decision" || classifierOf(merge.node) !== "merge") continue;
     const cx = Math.round(merge.x + merge.w / 2);
     const top = merge.y;
-    const bar = top - JOIN_GAP;
-    const joined: { index: number; route: Route; start: { x: number; y: number } }[] = [];
+    type In = { index: number; route: Route; source: Placed; start: { x: number; y: number } };
+    const into: In[] = [];
     ir.edges.forEach((edge, index) => {
       if (edge.kind !== "flow" || edge.to !== merge.node.id) return;
       const route = routes.get(index);
       const source = byId.get(edge.from);
       if (!route || !source || route.points.length < 2) return;
-      const start = route.points[0];
       const end = route.points[route.points.length - 1];
       if (Math.abs(end.y - top) > 2 || end.x < merge.x || end.x > merge.x + merge.w) return; // not on its top corner
-      if (Math.abs(start.y - (source.y + source.h)) > 2 || start.y + JOIN_DROP > bar) return; // not leaving downwards, or no room
-      if (segmentCrosses(leaves, start.x, start.y, start.x, bar, [source, merge]) || segmentCrosses(leaves, start.x, bar, cx, bar, [source, merge])) return;
-      joined.push({ index, route, start });
+      into.push({ index, route, source, start: route.points[0] });
     });
+    const others = [...routes].filter(([i]) => !into.some((j) => j.index === i)).map(([, r]) => r.points);
+    const fits = (points: { x: number; y: number }[], source: Placed) =>
+      points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [source, merge])) &&
+      !others.some((r) => routesCross(points, r));
+    /** The branch's straight drop from its node's exit to a bar at y, or nothing when it does not fit. */
+    const straight = (j: In, y: number) =>
+      Math.abs(j.start.y - (j.source.y + j.source.h)) <= 2 && j.start.y + JOIN_DROP <= y && fits([j.start, { x: j.start.x, y }, { x: cx, y }], j.source)
+        ? [j.start, { x: j.start.x, y }]
+        : undefined;
+    /** The branch's own route up to its last level piece, when it ends level and then down into the corner (PUML-143). */
+    const level = (j: In) => {
+      const pts = j.route.points;
+      const n = pts.length;
+      if (n < 3 || pts[n - 2].x !== pts[n - 1].x || pts[n - 3].y !== pts[n - 2].y) return undefined;
+      return { y: pts[n - 2].y, points: pts.slice(0, n - 1) };
+    };
+    // the bar 18 px above the diamond, every branch dropping straight onto it (PUML-140)
+    let bar = top - JOIN_GAP;
+    // near: how close the branch comes to the diamond's middle, which picks the one that carries the arrow
+    type Joined = { j: In; points: { x: number; y: number }[]; near: number; own?: boolean };
+    const drop = (j: In, y: number): Joined[] => {
+      const points = straight(j, y);
+      return points ? [{ j, points, near: j.start.x }] : [];
+    };
+    let joined: Joined[] = into.flatMap((j) => drop(j, bar));
+    // a branch refused its straight drop joins on its own route's last level piece, and the bar moves to that level
+    const refused = into.filter((j) => !joined.some((k) => k.j === j));
+    const levels = refused.map(level);
+    const at = levels[0]?.y;
+    if (refused.length && at !== undefined && top - at >= 12 && levels.every((l) => l?.y === at)) {
+      const onLevel = refused.flatMap((j, i) => {
+        const pts = levels[i]!.points;
+        const end = pts[pts.length - 1].x;
+        return fits([pts[pts.length - 2], { x: cx, y: at }], j.source) ? [{ j, points: pts.slice(0, -1), near: end, own: true }] : [];
+      });
+      const dropped = into.filter((j) => !refused.includes(j)).flatMap((j) => drop(j, at));
+      if (onLevel.length + dropped.length > joined.length && onLevel.length + dropped.length >= 2) {
+        bar = at;
+        joined = [...dropped, ...onLevel];
+      }
+    }
+    // else a refused branch whose own route comes down into the corner past the bar's height is cut there and runs
+    // along the bar, the bar staying 18 px above the diamond
+    if (refused.length && bar === top - JOIN_GAP) {
+      const cut = refused.flatMap((j): Joined[] => {
+        const pts = j.route.points;
+        const n = pts.length;
+        if (n < 3 || pts[n - 2].x !== pts[n - 1].x || pts[n - 2].y + JOIN_DROP > bar) return [];
+        const points = [...pts.slice(0, n - 1), { x: pts[n - 1].x, y: bar }];
+        return fits([points[points.length - 1], { x: cx, y: bar }], j.source) ? [{ j, points, near: pts[n - 1].x, own: true }] : [];
+      });
+      if (joined.length + cut.length >= 2 && cut.length) joined = [...joined, ...cut];
+    }
     if (joined.length < 2) continue;
-    const carrier = joined.reduce((a, b) => (Math.abs(b.start.x - cx) < Math.abs(a.start.x - cx) ? b : a));
+    const carrier = joined.reduce((a, b) => (Math.abs(b.near - cx) < Math.abs(a.near - cx) ? b : a));
     // a carrier a few pixels off the diamond's middle leaves its node that much aside, under the corner, and goes
     // straight in: no jog on the bar, the arrow on the corner (w2:pC on !77)
-    if (Math.abs(carrier.start.x - cx) <= JOIN_SNAP) carrier.start = { x: cx, y: carrier.start.y };
-    for (const j of joined) {
-      const down = { x: j.start.x, y: bar };
-      const points = j.start.x === cx ? [j.start, down] : [j.start, down, { x: cx, y: bar }];
-      if (j === carrier) points.push({ x: cx, y: top });
-      // a label goes with the new way down, beside its start, as a straight flow's is (w2:p23 on !77)
-      const old = j.route.label;
-      const label = old ? { x: j.start.x + 6, y: j.start.y + 13, w: old.w, h: old.h } : undefined;
-      routes.set(j.index, { ...j.route, points, label, head: j === carrier });
+    if (carrier.points.length === 2 && Math.abs(carrier.points[0].x - cx) <= JOIN_SNAP)
+      carrier.points = [{ x: cx, y: carrier.points[0].y }, { x: cx, y: bar }];
+    // a carrier on its own route that far off the middle moves its last way down under the corner
+    else if (carrier.own && Math.abs(carrier.near - cx) <= JOIN_SNAP) {
+      const n = carrier.points.length;
+      if (n >= 3 && carrier.points[n - 2].x === carrier.points[n - 1].x)
+        carrier.points = [...carrier.points.slice(0, n - 2), { x: cx, y: carrier.points[n - 2].y }, { x: cx, y: bar }];
+    }
+    for (const k of joined) {
+      const last = k.points[k.points.length - 1];
+      const points = last.x === cx ? [...k.points] : [...k.points, { x: cx, y: bar }];
+      if (k === carrier) points.push({ x: cx, y: top });
+      // a label goes with the new way down, beside its start, as a straight flow's is (w2:p23 on !77); a branch on its
+      // own route keeps the label the layout gave it
+      const old = k.j.route.label;
+      const label = old && !k.own ? { x: k.points[0].x + 6, y: k.points[0].y + 13, w: old.w, h: old.h } : old;
+      routes.set(k.j.index, { ...k.j.route, points, label, head: k === carrier });
     }
   }
 }
