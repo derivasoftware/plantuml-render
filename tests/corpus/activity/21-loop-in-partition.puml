@@ -1,0 +1,14 @@
+@startuml
+start
+partition Revisar {
+  :Leer;
+  while (¿Quedan comentarios?) is (sí)
+    :Responder;
+  endwhile (no)
+  repeat
+    :Probar;
+  repeat while (¿Falla?) is (sí)
+}
+:Publicar;
+stop
+@enduml

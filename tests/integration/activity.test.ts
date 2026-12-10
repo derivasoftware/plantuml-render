@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { loopExits, renderSvg, routesCross } from "../../src/render/engine.js";
+import { layout, loopExits, renderSvg, routesCross } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
@@ -427,7 +427,7 @@ describe("a loop's way back (PUML-141)", () => {
   });
 
   it("enters its loop's node from the side and crosses no other edge, in every loop of the corpus", async () => {
-    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
+    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested", "21-loop-in-partition"]) {
       const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
       const ir = await pumlToIr(SRC);
       const svg = await renderSvg(ir);
@@ -525,5 +525,15 @@ describe("follow-ups of !76 and !79 (PUML-142)", () => {
       expect(lx - Number(line[1]), edge.label).toBeGreaterThan(0);
       expect(lx - Number(line[1]), edge.label).toBeLessThan(20);
     }
+  });
+});
+
+describe("a loop inside a partition (PUML-138)", () => {
+  it("is laid out top down, as at the top level", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "21-loop-in-partition.puml"), "utf8");
+    const { placed } = await layout(await pumlToIr(SRC));
+    const top = (label: string) => placed.find((p) => p.node.label === label)!.y;
+    const down = ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?", "Publicar"].map(top);
+    for (let i = 1; i < down.length; i++) expect(down[i], `step ${i}`).toBeGreaterThan(down[i - 1]);
   });
 });

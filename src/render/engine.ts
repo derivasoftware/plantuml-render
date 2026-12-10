@@ -697,6 +697,9 @@ export function absolutePositions(root: ElkNode): Map<string, { x: number; y: nu
   return out;
 }
 
+/** Each node's place in emission order, built once per IR. */
+const emitted = new WeakMap<RenderIr, Map<string, number>>();
+
 /** A loop's way back inside a container: a flow edge into a node emitted
  * earlier, both ends within one container. The engine hands it to ELK
  * reversed (and flips its route back), as it does an upward edge: ELK's
@@ -706,11 +709,15 @@ export function absolutePositions(root: ElkNode): Map<string, { x: number; y: nu
  * level ELK's own pass already does this, so those edges stay as they are. */
 export function wayBack(ir: RenderIr, edge: IrEdge): boolean {
   if (edge.kind !== "flow" || edge.from === edge.to) return false;
-  const at = (id: string) => ir.nodes.findIndex((n) => n.id === id);
-  if (at(edge.to) < 0 || at(edge.to) >= at(edge.from)) return false;
+  let index = emitted.get(ir);
+  if (!index) emitted.set(ir, (index = new Map(ir.nodes.map((n, i) => [n.id, i]))));
+  const at = index;
+  const from = at.get(edge.from);
+  const to = at.get(edge.to);
+  if (from === undefined || to === undefined || to >= from) return false;
   const chain = (id: string) => {
     const up: string[] = [];
-    for (let p = ir.nodes[at(id)]?.parent; p && !up.includes(p); p = ir.nodes[at(p)]?.parent) up.push(p);
+    for (let p = ir.nodes[at.get(id) ?? -1]?.parent; p && !up.includes(p); p = ir.nodes[at.get(p) ?? -1]?.parent) up.push(p);
     return up;
   };
   const outer = chain(edge.from);
