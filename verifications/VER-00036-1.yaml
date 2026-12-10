@@ -54,4 +54,5 @@ verification:
     - tests/integration/activity.test.ts::puts 12's end merge, Seguir and the end under the middle of Ruta A and Ruta B, crossing nothing
     - tests/integration/activity.test.ts::ends 13's split and join lines at Entrada web's and Entrada CLI's branches
     - tests/integration/activity.test.ts::lands 17's way from Seguir on the fork bar's centre, crossing nothing
+    - tests/integration/activity.test.ts::draws 17's join as wide as its fork, the end under its centre, crossing nothing
   status: DRAFT

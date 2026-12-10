@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis, render.engine.forkMerge, render.engine.mergeToMiddle, render.engine.barLanding
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis, render.engine.forkMerge, render.engine.mergeToMiddle, render.engine.barLanding, render.engine.widenToFork
 import { describe, expect, it } from "vitest";
 
 import {
@@ -39,6 +39,7 @@ import {
   onAxis,
   barAxis,
   barLanding,
+  widenToFork,
   forkMerge,
   mergeToMiddle,
   cornerLevel,
@@ -2341,6 +2342,67 @@ describe("barLanding (PUML-168)", () => {
     const way = routes.get(0);
     barLanding(doc([s0, f, a, b, z, w], [...edges, flow("z", "w")]), placed, routes);
     expect(routes.get(0)).toBe(way);
+  });
+});
+
+describe("widenToFork (PUML-170)", () => {
+  // a fork f (x 100..300) to a (detached: no way on) and b; b alone into the join j (x 240..360), then the end e
+  const n = (id: string, kind: IrNode["kind"], classifier?: string): IrNode => ({ id, kind, label: id, ...(classifier ? { classifier } : {}) });
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const [f, a, b, j, e] = [n("f", "bar", "fork"), n("a", "action"), n("b", "action"), n("j", "bar", "join"), n("e", "end")];
+  const edges = [flow("f", "a"), flow("f", "b"), flow("b", "j"), flow("j", "e")];
+  const scene = (land = 270) => ({
+    placed: [at(f, 100, 100, 200, 6), at(a, 100, 150, 60, 30), at(b, 240, 150, 60, 30), at(j, 240, 240, 120, 6), at(e, 290, 290, 20, 20)],
+    routes: new Map([
+      [0, { points: [{ x: 130, y: 106 }, { x: 130, y: 150 }] }],
+      [1, { points: [{ x: 270, y: 106 }, { x: 270, y: 150 }] }],
+      [2, { points: [{ x: land, y: 180 }, { x: land, y: 240 }] }],
+      [3, { points: [{ x: 300, y: 246 }, { x: 300, y: 290 }] }],
+    ]),
+  });
+  const span = (p: { x: number; w: number }) => [p.x, p.x + p.w];
+  it("draws a join one branch reaches as wide as its fork", () => {
+    const { placed, routes } = scene();
+    widenToFork(doc([f, a, b, j, e], edges), placed, routes, placed[3]);
+    expect(span(placed[3])).toEqual([100, 300]);
+  });
+  it("leaves a join whose fork has no more ways out than the join has ways in", () => {
+    const { placed, routes: all } = scene();
+    // without f > a the edges shift down by one: so do their routes
+    const routes = new Map([...all].filter(([i]) => i > 0).map(([i, r]) => [i - 1, r]));
+    widenToFork(doc([f, a, b, j, e], edges.slice(1)), placed, routes, placed[3]);
+    expect(span(placed[3])).toEqual([240, 360]);
+  });
+  it("stops the walk back at a node with two ways out, leaving the join", () => {
+    const x = n("x", "action");
+    const { placed, routes } = scene();
+    placed.push(at(x, 400, 240, 40, 20));
+    routes.set(4, { points: [{ x: 300, y: 165 }, { x: 420, y: 165 }, { x: 420, y: 240 }] });
+    widenToFork(doc([f, a, b, j, e, x], [...edges, flow("b", "x")]), placed, routes, placed[3]);
+    expect(span(placed[3])).toEqual([240, 360]);
+  });
+  it("leaves the join as it was when the widened bar would overlap a node", () => {
+    const o = n("o", "action");
+    const { placed, routes } = scene();
+    placed.push(at(o, 150, 235, 20, 20));
+    widenToFork(doc([f, a, b, j, e, o], edges), placed, routes, placed[3]);
+    expect(span(placed[3])).toEqual([240, 360]);
+  });
+  it("leaves the join as it was when its way in would miss the widened bar", () => {
+    const { placed, routes } = scene(330);
+    widenToFork(doc([f, a, b, j, e], edges), placed, routes, placed[3]);
+    expect(span(placed[3])).toEqual([240, 360]);
+  });
+  it("lets barAxis bring the widened join's way out and the end under its centre", () => {
+    const { placed, routes } = scene();
+    const ir = doc([f, a, b, j, e], edges);
+    spanBars(ir, placed, routes);
+    barAxis(ir, placed, routes);
+    // spanBars first fits the fork to its branches (130, 270, BAR_PAD each side); the join takes that span
+    expect(span(placed[0])).toEqual([118, 282]);
+    expect(span(placed[3])).toEqual([118, 282]);
+    expect(placed[4].x + placed[4].w / 2).toBe(200);
+    expect(routes.get(3)!.points).toEqual([{ x: 200, y: 246 }, { x: 200, y: 290 }]);
   });
 });
 

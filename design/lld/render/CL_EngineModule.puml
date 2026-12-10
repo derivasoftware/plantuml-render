@@ -99,6 +99,9 @@ namespace render.engine {
   class barLanding <<function>> {
     + barLanding()
   }
+  class widenToFork <<function>> {
+    + widenToFork()
+  }
   class mergeToMiddle <<function>> {
     + mergeToMiddle()
   }

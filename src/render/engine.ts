@@ -1852,7 +1852,10 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     // the side with the branches: below a fork or split, above a join (whichever has more than one)
     const below = outs.length > 1;
     const branches = below ? outs : ins;
-    if (branches.length < 2) continue;
+    if (branches.length < 2) {
+      widenToFork(ir, placed, routes, bar);
+      continue;
+    }
     const otherIds = below ? ins : outs;
     const others = otherIds.map((i) => routes.get(i)!);
     const ends = branches.map((i) => byId.get(below ? ir.edges[i].to : ir.edges[i].from)!);
@@ -1951,6 +1954,43 @@ export function cornerLevel(ir: RenderIr, placed: Placed[], routes: Map<number, 
 }
 
 /**
+ * A join that fewer of its fork's branches reach than the fork has (a
+ * detached or killed branch ends on its own) is drawn as wide as its fork, as
+ * PlantUML draws it (PUML-170, 17's Lanzar en segundo plano): its fork is the
+ * bar its one way in leads back to, node by node while each has one way in
+ * and one out. Refused, the join left as it was, when the widened join would
+ * overlap a node or its way in would no longer reach it.
+ */
+export function widenToFork(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, join: Placed): void {
+  if (join.node.classifier !== "join") return;
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e, i }) => e.kind === "flow" && routes.has(i));
+  const ins = flows.filter(({ e }) => e.to === join.node.id);
+  if (ins.length !== 1) return;
+  let at = byId.get(ins[0].e.from);
+  const seen = new Set<Placed>();
+  while (at && at.node.kind !== "bar" && !seen.has(at)) {
+    seen.add(at);
+    const back = flows.filter(({ e }) => e.to === at!.node.id);
+    const on = flows.filter(({ e }) => e.from === at!.node.id);
+    if (back.length !== 1 || on.length !== 1) return;
+    at = byId.get(back[0].e.from);
+  }
+  const fork = at;
+  if (!fork || fork.node.classifier !== "fork" || fork.node.parent !== join.node.parent) return;
+  if (flows.filter(({ e }) => e.from === fork.node.id).length <= ins.length) return;
+  const x0 = fork.x;
+  const x1 = fork.x + fork.w;
+  const wide = { ...join, x: x0, w: x1 - x0 };
+  const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  if (placed.some((p) => p !== join && p.node.kind !== "container" && overlap(wide, p))) return;
+  const end = routes.get(ins[0].i)!.points.at(-1)!;
+  if (end.x <= x0 || end.x >= x1) return;
+  join.x = x0;
+  join.w = x1 - x0;
+}
+
+/**
  * A bar's one way in (a fork's, a split's) or out (a join's) comes to its
  * centre, as PlantUML draws it (PUML-165): the straight chain on that side
  * (actions, with the start above or the end below, one way in and one out)
@@ -1969,7 +2009,8 @@ export function barAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
     const ins = flows.filter(({ e }) => e.to === bar.node.id);
     const outs = flows.filter(({ e }) => e.from === bar.node.id);
     const up = outs.length > 1 && ins.length === 1;
-    const down = ins.length > 1 && outs.length === 1;
+    // a join reached by one branch (the others detached) too, once widenToFork has drawn it fork-wide (PUML-170)
+    const down = (ins.length > 1 || bar.node.classifier === "join") && outs.length === 1;
     if (!up && !down) continue;
     // the chain: from the bar's one way on that side, node by node while each has one way in and one out
     const chain: Placed[] = [];

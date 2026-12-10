@@ -1198,3 +1198,26 @@ describe("a fork's way in lands on the bar's centre (PUML-168)", () => {
     }
   });
 });
+
+describe("a join as wide as its fork when a branch is detached (PUML-170)", () => {
+  it("draws 17's join as wide as its fork, the end under its centre, crossing nothing", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "17-detach-kill.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const fork = placed.find((q) => q.node.kind === "bar" && q.node.classifier === "fork")!;
+    const bar = placed.find((q) => q.node.kind === "bar" && q.node.classifier === "join")!;
+    expect(Math.abs(bar.x - fork.x), "left end with the fork's").toBeLessThanOrEqual(1);
+    expect(Math.abs(bar.x + bar.w - (fork.x + fork.w)), "right end with the fork's").toBeLessThanOrEqual(1);
+    const end = placed.find((q) => q.node.kind === "end")!;
+    expect(Math.abs(end.x + end.w / 2 - (bar.x + bar.w / 2)), "the end under the join's centre").toBeLessThanOrEqual(1);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});
