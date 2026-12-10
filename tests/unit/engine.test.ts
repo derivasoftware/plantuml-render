@@ -2221,26 +2221,54 @@ describe("onAxis with straight runs (PUML-154)", () => {
     onAxis(ir, placed, routes, "runs");
     expect(centre(placed, "p")).toBe(150);
   });
-  it("never starts at an if's branch, nor moves an if's decision", () => {
-    // t, then the if d? with branches a (then c) and b, into the merge m
-    const ir = doc(
-      [node("t", "action"), node("d", "decision"), node("a", "action"), node("c", "action"), node("b", "action"), { id: "m", kind: "decision", label: "", classifier: "merge" }],
-      [flow("t", "d"), flow("d", "a"), flow("d", "b"), flow("a", "c"), flow("c", "m"), flow("b", "m")],
-    );
+  // t, then the if d? with branches a (then c) and b, into the merge m
+  const ifNodes = (): IrNode[] => [node("t", "action"), node("d", "decision"), node("a", "action"), node("c", "action"), node("b", "action"), { id: "m", kind: "decision", label: "", classifier: "merge" }];
+  const ifEdges = [flow("t", "d"), flow("d", "a"), flow("d", "b"), flow("a", "c"), flow("c", "m"), flow("b", "m")];
+  const ifScene = (tx: number) => {
+    const ir = doc(ifNodes(), ifEdges);
     const placed = [
-      at(ir.nodes[0], 300, 0, 100, 40), at(ir.nodes[1], 200, 100, 100, 40), at(ir.nodes[2], 50, 200, 100, 40),
+      at(ir.nodes[0], tx, 0, 100, 40), at(ir.nodes[1], 200, 100, 100, 40), at(ir.nodes[2], 50, 200, 100, 40),
       at(ir.nodes[3], 80, 300, 100, 40), at(ir.nodes[4], 350, 200, 100, 40), at(ir.nodes[5], 240, 400, 20, 20),
     ];
     const routes = new Map([
-      [0, { points: [{ x: 350, y: 40 }, { x: 350, y: 70 }, { x: 250, y: 70 }, { x: 250, y: 100 }] }],
+      [0, { points: [{ x: tx + 50, y: 40 }, { x: tx + 50, y: 70 }, { x: 250, y: 70 }, { x: 250, y: 100 }] }],
       [1, { points: [{ x: 200, y: 120 }, { x: 100, y: 120 }, { x: 100, y: 200 }] }],
       [2, { points: [{ x: 300, y: 120 }, { x: 400, y: 120 }, { x: 400, y: 200 }] }],
       [3, { points: [{ x: 100, y: 240 }, { x: 100, y: 270 }, { x: 130, y: 270 }, { x: 130, y: 300 }] }],
       [4, { points: [{ x: 130, y: 340 }, { x: 130, y: 410 }, { x: 240, y: 410 }] }],
       [5, { points: [{ x: 400, y: 240 }, { x: 400, y: 410 }, { x: 260, y: 410 }] }],
     ]);
+    if (tx === 200) routes.set(0, { points: [{ x: 250, y: 40 }, { x: 250, y: 100 }] });
+    return { ir, placed, routes };
+  };
+  it("never starts at an if's branch", () => {
+    const { ir, placed, routes } = ifScene(200);
     onAxis(ir, placed, routes, "runs");
     expect(centre(placed, "c")).toBe(130);
+  });
+  it("moves an if under a straight run as one block: decision, branches and merge, their routes along (PUML-158)", () => {
+    const { ir, placed, routes } = ifScene(300);
+    onAxis(ir, placed, routes, "runs");
+    expect(["d", "a", "c", "b", "m"].map((id) => centre(placed, id))).toEqual([350, 200, 230, 500, 350]);
+    expect(routes.get(1)!.points).toEqual([{ x: 300, y: 120 }, { x: 200, y: 120 }, { x: 200, y: 200 }]);
+    expect(routes.get(0)!.points).toEqual([{ x: 350, y: 40 }, { x: 350, y: 100 }]);
+  });
+  it("leaves an if whose branch leads out of it (a break to x, reached from y too) where it is (PUML-158)", () => {
+    const { ir, placed, routes } = ifScene(300);
+    const [x, y] = [node("x", "action"), node("y", "action")];
+    const broken = doc([...ir.nodes, x, y], [...ifEdges, flow("a", "x"), flow("y", "x")]);
+    // laid out so the move would cross nothing: only the block's closure keeps it
+    placed.push(at(x, 100, 500, 60, 40), at(y, 0, 450, 40, 20));
+    routes.set(6, { points: [{ x: 60, y: 240 }, { x: 60, y: 480 }, { x: 130, y: 480 }, { x: 130, y: 500 }] });
+    routes.set(7, { points: [{ x: 20, y: 470 }, { x: 20, y: 520 }, { x: 100, y: 520 }] });
+    onAxis(broken, placed, routes, "runs");
+    expect(centre(placed, "d")).toBe(250);
+  });
+  it("leaves an if where it is when its block would overlap a neighbour (19's ¿A?, PUML-158)", () => {
+    const { ir, placed, routes } = ifScene(300);
+    const o = node("o", "action");
+    placed.push(at(o, 470, 200, 60, 40));
+    onAxis(doc([...ir.nodes, o], ifEdges), placed, routes, "runs");
     expect(centre(placed, "d")).toBe(250);
   });
 });
@@ -2283,11 +2311,14 @@ describe("rowAxis (PUML-157)", () => {
     rowAxis(ir, placed, routes);
     expect(placed[4].x).toBe(placed[3].x + placed[3].w + 12);
   });
-  it("takes the row's last decision's else out of its right corner, level, then down", () => {
+  it("takes the row's last decision's else out of its right corner, level, then down, its label on the line", () => {
     const { ir, placed, routes } = scene();
+    routes.set(3, { ...routes.get(3)!, label: { x: 200, y: 50, w: 14, h: 14 } });
     rowAxis(ir, placed, routes);
     const cx = placed[4].x + placed[4].w / 2;
     expect(routes.get(3)!.points).toEqual([{ x: 240, y: 20 }, { x: cx, y: 20 }, { x: cx, y: 100 }]);
+    // as the other corner labels: just above the level piece, beside the corner (w2:p23 on !99)
+    expect(routes.get(3)!.label).toMatchObject({ x: 244, y: 16 });
   });
   it("keeps the end of a way out that ran straight down into the next node, with a jog half way", () => {
     const { ir, placed, routes } = scene();

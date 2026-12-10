@@ -1386,9 +1386,10 @@ export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: num
  * branch that stays in the loop (a while's body, what follows a break's
  * test; not a repeat's backward action, PUML-151) comes under the decision,
  * and a node with one way in under the node before it when that one has one
- * way out. A run never starts at an if's or a switch's branch nor moves its
- * decision: the branches keep their corners (PUML-148) and each comes into
- * the merge on its own. With part "runs", called before the loop rules,
+ * way out. A run never starts at an if's or a switch's branch; onto its
+ * decision it moves the whole if as one block, branches and merge, when the
+ * block is closed (PUML-158): the branches keep their corners (PUML-148) and
+ * each comes into the merge on its own. With part "runs", called before the loop rules,
  * only the runs move, and the loops' way backs and exits, drawn again after,
  * don't refuse a move. Otherwise the runs go before the merges and exits and
  * again after them, a merge's chain stopping at the next decision.
@@ -1456,6 +1457,35 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
   const exitFrom = new Set(loops.flatMap((l) => l.exits.map((i) => ir.edges[i].from)));
   const ifLike = (n: RenderIr["nodes"][number] | undefined) =>
     !!n && n.kind === "decision" && n.classifier !== "merge" && !backTouches.has(n.id) && !exitFrom.has(n.id) && !outOf(n.id).some(({ e }) => backFrom.has(e.to));
+  // an if's block: its decision, every node on its branches up to the merge where they all meet, and that merge; only
+  // when closed (nothing comes in from, or leads out to, anything else) and all in one container
+  const blockOf = (d: string): string[] | undefined => {
+    const ways = outOf(d);
+    const live = ways.map(({ e }) => new Set([e.to, ...reach(e.to)]));
+    if (live.length < 2) return undefined;
+    const m = [...live[0]].filter((id) => live.every((s) => s.has(id))).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))[0];
+    if (!m || ir.nodes[order.get(m)!].classifier !== "merge") return undefined;
+    const ids = new Set([d]);
+    const todo = ways.map(({ e }) => e.to);
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (ids.has(id)) continue;
+      ids.add(id);
+      if (ids.size > ir.nodes.length) return undefined;
+      if (id !== m) for (const { e } of outOf(id)) todo.push(e.to);
+    }
+    const parent = ir.nodes[order.get(d)!].parent;
+    for (const id of ids) {
+      const n = ir.nodes[order.get(id)!];
+      if (n.parent !== parent || n.kind === "container" || n.kind === "bar" || !byId.has(id)) return undefined;
+      const ins = flows.filter(({ e }) => e.to === id).map(({ e }) => e.from);
+      const outs = flows.filter(({ e }) => e.from === id).map(({ e }) => e.to);
+      if (id !== d && ins.some((f) => !ids.has(f))) return undefined;
+      // (a way back out of a branch makes the decision a loop's, not an if's: kept as a guard)
+      if (id !== m && outs.some((t) => !ids.has(t))) return undefined;
+    }
+    return [...ids];
+  };
   const runs: { d: string; head: string }[] = [];
   for (const a of ir.nodes) {
     if (inRow.has(a.id) || a.kind === "bar" || a.kind === "container") continue;
@@ -1477,8 +1507,6 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     const b = ir.nodes[order.get(outs[0].e.to) ?? -1];
     // a lone survivor comes back under its decision instead (PUML-135)
     if (!b || b.under || inRow.has(b.id) || b.kind === "bar" || b.kind === "container" || inTo(b.id).length !== 1) continue;
-    // nor onto an if's or a switch's decision, which would leave its branches behind
-    if (ifLike(b)) continue;
     runs.push({ d: a.id, head: b.id });
   }
   // the runs alone before the loop rules; again, with the merges and exits, after them, for those the loops' routes
@@ -1496,9 +1524,12 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     if (!dp || !hp || hp.node.parent !== dp.node.parent || hp.node.kind === "container" || hp.node.kind === "bar") continue;
     const dx = Math.round(dp.x + dp.w / 2 - (hp.x + hp.w / 2));
     if (Math.abs(dx) < 1) continue;
-    // the chain: the head, then each next node with one way in and one way out, in the same container
-    const chain = [hp];
-    for (;;) {
+    // the chain: the head, then each next node with one way in and one way out, in the same container; an if's or a
+    // switch's decision takes its whole block along, branches and merge (PUML-158), or nothing
+    const block = ifLike(hp.node) ? blockOf(hp.node.id) : undefined;
+    if (ifLike(hp.node) && !block) continue;
+    const chain = block ? block.map((id) => byId.get(id)!) : [hp];
+    for (; !block; ) {
       const last = chain[chain.length - 1];
       const out = outOf(last.node.id);
       if (out.length !== 1) break;
@@ -1815,7 +1846,7 @@ export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
         const cy = d.y + d.h / 2;
         if (ux > d.x + d.w) {
           const r = routes.get(rest[0].i)!;
-          routes.set(rest[0].i, { ...r, points: [{ x: d.x + d.w, y: cy }, { x: ux, y: cy }, { x: ux, y: u.y }], label: r.label && { ...r.label, x: d.x + d.w + 4, y: cy - r.label.h - 2 } });
+          routes.set(rest[0].i, { ...r, points: [{ x: d.x + d.w, y: cy }, { x: ux, y: cy }, { x: ux, y: u.y }], label: r.label && { ...r.label, x: d.x + d.w + 4, y: cy - 4 } });
         }
       }
     }
