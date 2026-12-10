@@ -762,6 +762,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const out = await layout(hints.length ? { ...level, edges: [...level.edges, ...hints] } : level, fixed);
     for (const i of [...out.routes.keys()]) if (i >= level.edges.length) out.routes.delete(i);
     loopRoutes(level, out.placed, out.routes);
+    onAxis(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
     return out;
   };
@@ -1302,6 +1303,164 @@ export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: num
   return leaves.some(
     (p) => !skip.includes(p) && Math.max(x0, x1) > p.x && Math.min(x0, x1) < p.x + p.w && Math.max(y0, y1) > p.y && Math.min(y0, y1) < p.y + p.h,
   );
+}
+
+/**
+ * What follows a decision comes back to its axis (PUML-149).
+ *
+ * PlantUML draws an if's or a switch's merge, and what follows a loop's
+ * exit, straight under the decision; ELK puts them wherever the branches
+ * above leave room, often under one branch. For each decision, inner ones
+ * first, the chain that follows (the merge, or the node a loop exits to,
+ * and the nodes after it one by one, down to the next one that branches or
+ * joins) moves sideways until its first node is centred under the
+ * decision. The routes along the chain move with it; a route into or out of
+ * it keeps its way and shifts its last (or first) level piece's end, or
+ * takes a jog half way when it has none. The move is refused, the chain left
+ * where the layout put it, when a moved box would overlap a node or a route,
+ * a moved route would cross a node or another route, or a box would leave
+ * the container it sits in. A fork's join keeps its place (PUML-150), and
+ * an elseif row's merge its own (PUML-131).
+ */
+export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  if (!ir.nodes.some((n) => n.kind === "decision")) return;
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
+  const back = (e: IrEdge) => (order.get(e.to) ?? 0) <= (order.get(e.from) ?? 0);
+  const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.kind === "flow");
+  const outOf = (id: string) => flows.filter(({ e }) => e.from === id && !back(e));
+  const inTo = (id: string) => flows.filter(({ e }) => e.to === id && !back(e));
+  /** The nodes a flow from this one reaches going forward. */
+  const reach = (id: string) => {
+    const seen = new Set<string>();
+    const todo = [id];
+    while (todo.length) for (const { e } of outOf(todo.pop()!)) if (!seen.has(e.to)) seen.add(e.to), todo.push(e.to);
+    return seen;
+  };
+  const loops = loopExits(ir);
+  // an elseif row's merge sits under the middle of its row, not under its first decision (PUML-131)
+  const inRow = new Set(ir.nodes.flatMap((n) => [n.beside, n.before].filter((x): x is string => !!x).concat(n.beside || n.before ? [n.id] : [])));
+  const heads: { d: string; head: string }[] = [];
+  for (const d of [...ir.nodes].reverse()) {
+    if (d.kind !== "decision" || d.classifier === "merge" || inRow.has(d.id)) continue;
+    const ways = flows.filter(({ e }) => e.from === d.id);
+    const loop = flows.some(({ e }) => (e.from === d.id || e.to === d.id) && back(e));
+    if (loop) {
+      // a loop's decision: the node its exit leads to (the one outside the loop)
+      const own = new Set(loops.filter((l) => l.own.has(d.id)).flatMap((l) => [...l.own]));
+      const exit = ways.filter(({ e }) => !back(e) && !own.has(e.to));
+      if (exit.length === 1) heads.push({ d: d.id, head: exit[0].e.to });
+      continue;
+    }
+    // an if or a switch: the first node every branch that goes on reaches, when it is a merge
+    const live = ways.map(({ e }) => new Set([e.to, ...reach(e.to)])).filter((s) => s.size > 0);
+    if (live.length < 2) continue;
+    const common = [...live[0]].filter((id) => live.every((s) => s.has(id))).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const m = common.find((id) => ir.nodes[order.get(id)!].classifier === "merge");
+    if (m && m === common[0]) heads.push({ d: d.id, head: m });
+    // a lone survivor already told to come back under its decision (PUML-135)
+    else for (const n of ir.nodes) if (n.under === d.id) heads.push({ d: d.id, head: n.id });
+  }
+  const leaves = () => placed.filter((p) => p.node.kind !== "container");
+  for (const { d, head } of heads) {
+    const dp = byId.get(d);
+    const hp = byId.get(head);
+    if (!dp || !hp || hp.node.parent !== dp.node.parent || hp.node.kind === "container" || hp.node.kind === "bar") continue;
+    const dx = Math.round(dp.x + dp.w / 2 - (hp.x + hp.w / 2));
+    if (Math.abs(dx) < 1) continue;
+    // the chain: the head, then each next node with one way in and one way out, in the same container
+    const chain = [hp];
+    for (;;) {
+      const last = chain[chain.length - 1];
+      const out = outOf(last.node.id);
+      if (out.length !== 1) break;
+      const next = byId.get(out[0].e.to);
+      if (!next || next.node.kind === "container" || next.node.parent !== hp.node.parent || inTo(next.node.id).length !== 1) break;
+      if (next.node.kind === "decision" || next.node.kind === "bar" || chain.includes(next)) break;
+      chain.push(next);
+    }
+    const ids = new Set(chain.map((p) => p.node.id));
+    const moved = chain.map((p) => ({ ...p, x: p.x + dx }));
+    const next = new Map<number, Route>();
+    const shift = (pts: { x: number; y: number }[]) => pts.map((q) => ({ x: q.x + dx, y: q.y }));
+    let ok = true;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      const inner = ids.has(e.from) && ids.has(e.to);
+      const into = !ids.has(e.from) && ids.has(e.to);
+      const outof = ids.has(e.from) && !ids.has(e.to);
+      if (!inner && !into && !outof) continue;
+      const pts = r.points.map((q) => ({ ...q }));
+      const n = pts.length;
+      if (inner) {
+        next.set(i, { ...r, points: shift(pts), label: r.label && { ...r.label, x: r.label.x + dx } });
+        continue;
+      }
+      if (n < 2) continue;
+      if (into) {
+        // re-end: the last level piece's end and the way down move; a straight route takes a jog half way
+        if (n >= 3 && pts[n - 2].x === pts[n - 1].x && pts[n - 3].y === pts[n - 2].y) {
+          pts[n - 2].x += dx;
+          pts[n - 1].x += dx;
+          next.set(i, { ...r, points: pts });
+        } else if (pts[n - 2].x === pts[n - 1].x) {
+          const a = pts[n - 2];
+          const b = pts[n - 1];
+          const mid = Math.round((a.y + b.y) / 2);
+          next.set(i, { ...r, points: [...pts.slice(0, n - 1), { x: a.x, y: mid }, { x: b.x + dx, y: mid }, { x: b.x + dx, y: b.y }] });
+        } else if (pts[n - 2].y === pts[n - 1].y) {
+          // in by a side: the level piece reaches further or less far
+          pts[n - 1].x += dx;
+          next.set(i, { ...r, points: pts });
+        } else ok = false;
+      } else {
+        if (n >= 3 && pts[0].x === pts[1].x && pts[1].y === pts[2].y) {
+          pts[0].x += dx;
+          pts[1].x += dx;
+          next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
+        } else if (pts[0].x === pts[1].x) {
+          const a = pts[0];
+          const b = pts[1];
+          const mid = Math.round((a.y + b.y) / 2);
+          next.set(i, { ...r, points: [{ x: a.x + dx, y: a.y }, { x: a.x + dx, y: mid }, { x: b.x, y: mid }, ...pts.slice(1)], label: r.label && { ...r.label, x: r.label.x + dx } });
+        } else if (pts[0].y === pts[1].y) {
+          // out by a side: the level piece starts further or less far
+          pts[0].x += dx;
+          next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
+        } else ok = false;
+      }
+    }
+    if (!ok) continue;
+    // refused when it would collide, or leave its container
+    const rest = leaves().filter((p) => !ids.has(p.node.id));
+    const all = [...rest, ...moved];
+    const at = new Map(all.map((p) => [p.node.id, p]));
+    const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    if (moved.some((m) => rest.some((o) => overlap(m, o)))) continue;
+    const parent = hp.node.parent ? byId.get(hp.node.parent) : undefined;
+    if (parent && moved.some((m) => m.x < parent.x || m.x + m.w > parent.x + parent.w)) continue;
+    const after = new Map(routes);
+    for (const [i, r] of next) after.set(i, r);
+    const crosses = [...next].some(([i, r]) => {
+      const e = ir.edges[i];
+      const ends = [at.get(e.from), at.get(e.to)].filter((p): p is Placed => !!p);
+      return (
+        r.points.some((q, k) => k > 0 && segmentCrosses(all, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
+        [...after].some(([j, o]) => j !== i && !(ir.edges[j].to === ir.edges[i].to && ir.edges[j].to === head) && routesCross(r.points, o.points))
+      );
+    });
+    if (crosses) continue;
+    // and no other route runs through a moved box
+    const through = [...routes].some(([i, r]) => {
+      if (next.has(i)) return false;
+      const e = ir.edges[i];
+      const hit = moved.filter((m) => m.node.id !== e.from && m.node.id !== e.to);
+      return r.points.some((q, k) => k > 0 && segmentCrosses(hit, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, []));
+    });
+    if (through) continue;
+    for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
+    for (const [i, r] of next) routes.set(i, r);
+  }
 }
 
 /** How far above a merge diamond the branches that rejoin there meet on a bar: room for one arrowhead (PUML-140). */

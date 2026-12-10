@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis
 import { describe, expect, it } from "vitest";
 
 import {
@@ -36,6 +36,7 @@ import {
   flowLayout,
   borderPiece,
   branchCorners,
+  onAxis,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1786,5 +1787,64 @@ describe("branchCorners", () => {
     expect(branchCorners(doc([dec("x"), dec("y", { beside: "x" }), act("a"), act("b")], [flow("x", "a"), flow("x", "y"), flow("y", "b")])).size).toBe(0);
     // a single branch
     expect(branchCorners(doc([dec("d"), act("a")], [flow("d", "a")])).size).toBe(0);
+  });
+});
+
+describe("onAxis", () => {
+  // an if at x 200..300 (axis 250), its branches a (left) and b (right), their merge m under b, then z after it
+  const d: IrNode = { id: "d", kind: "decision", label: "d?" };
+  const a: IrNode = { id: "a", kind: "action", label: "a" };
+  const b: IrNode = { id: "b", kind: "action", label: "b" };
+  const m: IrNode = { id: "m", kind: "decision", label: "", classifier: "merge" };
+  const z: IrNode = { id: "z", kind: "action", label: "z" };
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const ir = doc([d, a, b, m, z], [flow("d", "a"), flow("d", "b"), flow("a", "m"), flow("b", "m"), flow("m", "z")]);
+  const scene = () => {
+    const placed = [at(d, 200, 0, 100, 40), at(a, 50, 100, 100, 40), at(b, 350, 100, 100, 40), at(m, 390, 200, 20, 20), at(z, 350, 260, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 200, y: 20 }, { x: 100, y: 20 }, { x: 100, y: 100 }] }],
+      [1, { points: [{ x: 300, y: 20 }, { x: 400, y: 20 }, { x: 400, y: 100 }] }],
+      [2, { points: [{ x: 100, y: 140 }, { x: 100, y: 170 }, { x: 400, y: 170 }, { x: 400, y: 200 }] }],
+      [3, { points: [{ x: 400, y: 140 }, { x: 400, y: 200 }] }],
+      [4, { points: [{ x: 400, y: 220 }, { x: 400, y: 260 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("moves an if's merge and what follows it under the decision, the routes along with them (PUML-149)", () => {
+    const { placed, routes } = scene();
+    onAxis(ir, placed, routes);
+    const x = (id: string) => placed.find((p) => p.node.id === id)!;
+    expect(x("m").x + x("m").w / 2).toBe(250);
+    expect(x("z").x + x("z").w / 2).toBe(250);
+    expect(routes.get(4)!.points).toEqual([{ x: 250, y: 220 }, { x: 250, y: 260 }]);
+    // a branch ending level then down moves its last level piece's end; a straight one takes a jog half way
+    expect(routes.get(2)!.points).toEqual([{ x: 100, y: 140 }, { x: 100, y: 170 }, { x: 250, y: 170 }, { x: 250, y: 200 }]);
+    expect(routes.get(3)!.points).toEqual([{ x: 400, y: 140 }, { x: 400, y: 170 }, { x: 250, y: 170 }, { x: 250, y: 200 }]);
+  });
+  it("leaves the chain where it was when a moved box would overlap a node", () => {
+    const { placed, routes } = scene();
+    const o: IrNode = { id: "o", kind: "action", label: "o" };
+    const withO = doc([...ir.nodes, o], ir.edges);
+    placed.push(at(o, 200, 265, 100, 30));
+    const before = JSON.stringify([placed, [...routes]]);
+    onAxis(withO, placed, routes);
+    expect(JSON.stringify([placed, [...routes]])).toBe(before);
+  });
+  it("moves what follows a loop's exit under the loop's decision, and leaves an elseif row alone", () => {
+    const w: IrNode = { id: "w", kind: "decision", label: "w?" };
+    const loop = doc([w, a, z], [flow("w", "a"), flow("a", "w"), flow("w", "z")]);
+    const placed = [at(w, 200, 0, 100, 40), at(a, 200, 100, 100, 40), at(z, 400, 200, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 250, y: 40 }, { x: 250, y: 100 }] }],
+      [1, { points: [{ x: 300, y: 120 }, { x: 330, y: 120 }, { x: 330, y: 20 }, { x: 300, y: 20 }] }],
+      [2, { points: [{ x: 200, y: 20 }, { x: 170, y: 20 }, { x: 170, y: 170 }, { x: 450, y: 170 }, { x: 450, y: 200 }] }],
+    ]);
+    onAxis(loop, placed, routes);
+    expect(placed[2].x).toBe(200);
+    expect(routes.get(2)!.points.at(-1)).toEqual({ x: 250, y: 200 });
+    const row = doc([d, { ...b, kind: "decision", beside: "d" }, a, m], [flow("d", "a"), flow("d", "b"), flow("b", "m"), flow("a", "m")]);
+    const p2 = [at(d, 200, 0, 100, 40), at({ ...b, kind: "decision", beside: "d" }, 350, 0, 100, 40), at(a, 50, 100, 100, 40), at(m, 390, 200, 20, 20)];
+    onAxis(row, p2, new Map());
+    expect(p2[3].x).toBe(390);
   });
 });
