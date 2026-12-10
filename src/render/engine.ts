@@ -1282,6 +1282,25 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
 }
 
 /**
+ * Room at x0 (PUML-152, PUML-161): every node from x0 on moves right by gap,
+ * its label (a port's name) along with it (PUML-155); a bar or a container
+ * across x0 stretches over the room. Any other node across x0 refuses it,
+ * nothing moved. Gives back what puts the nodes as they were; the caller
+ * moves its routes.
+ */
+export function openGutter(placed: Placed[], x0: number, gap: number): (() => void) | undefined {
+  if (placed.some((p) => p.x < x0 && p.x + p.w > x0 && p.node.kind !== "bar" && p.node.kind !== "container")) return undefined;
+  const saved = placed.map((p) => ({ x: p.x, w: p.w, label: p.label }));
+  for (const p of placed) {
+    if (p.x >= x0) {
+      p.x += gap;
+      if (p.label) p.label = { ...p.label, x: p.label.x + gap };
+    } else if (p.x + p.w > x0) p.w += gap;
+  }
+  return () => placed.forEach((p, k) => Object.assign(p, saved[k].label ? saved[k] : { x: saved[k].x, w: saved[k].w }));
+}
+
+/**
  * A loop's exits down its left, then its way back up a side (PUML-141, PUML-144).
  * A loop whose way back finds no side once its exits run down the left (19: the
  * other fork branch takes the right) first gets room there: a gutter just
@@ -1317,21 +1336,14 @@ export function loopRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
     if (!beyond.length) continue;
     const gap = Math.ceil(x0 + 2 * BACK_GAP - Math.min(...beyond.map((p) => p.x)));
     if (gap <= 0) continue;
-    // only a bar or a container stretches over the gutter; any other node across it refuses it (PUML-155)
-    if (placed.some((p) => p.x < x0 && p.x + p.w > x0 && p.node.kind !== "bar" && p.node.kind !== "container")) continue;
-    const saved = placed.map((p) => ({ x: p.x, w: p.w, ...(p.label ? { label: p.label } : {}) }));
+    const undo = openGutter(placed, x0, gap);
+    if (!undo) continue;
     const savedBefore = before;
     const shift = (x: number) => (x >= x0 ? x + gap : x);
-    for (const p of placed) {
-      if (p.x >= x0) {
-        p.x += gap;
-        if (p.label) p.label = { ...p.label, x: p.label.x + gap }; // its port's name along with it (PUML-155)
-      } else if (p.x + p.w > x0) p.w += gap; // a bar or a container across the gutter stretches over it
-    }
     before = before.map(([i, r]) => [i, { ...r, points: r.points.map((q) => ({ x: shift(q.x), y: q.y })), label: r.label && { ...r.label, x: shift(r.label.x) } }] as const);
     run(new Set());
     if (fromSide(l.back)) continue;
-    placed.forEach((p, k) => Object.assign(p, saved[k]));
+    undo();
     before = savedBefore;
     run(new Set());
   }
@@ -1546,93 +1558,117 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
       chain.push(next);
     }
     const ids = new Set(chain.map((p) => p.node.id));
-    const moved = chain.map((p) => ({ ...p, x: p.x + dx }));
-    const next = new Map<number, Route>();
-    const shift = (pts: { x: number; y: number }[]) => pts.map((q) => ({ x: q.x + dx, y: q.y }));
-    let ok = true;
-    for (const [i, r] of routes) {
-      const e = ir.edges[i];
-      const inner = ids.has(e.from) && ids.has(e.to);
-      const into = !ids.has(e.from) && ids.has(e.to);
-      const outof = ids.has(e.from) && !ids.has(e.to);
-      if (!inner && !into && !outof) continue;
-      const pts = r.points.map((q) => ({ ...q }));
-      const n = pts.length;
-      if (inner) {
-        next.set(i, { ...r, points: shift(pts), label: r.label && { ...r.label, x: r.label.x + dx } });
-        continue;
-      }
-      if (n < 2) continue;
-      if (into) {
-        // straight down from the decision's bottom vertex when the route leaves that edge: the head now sits under it
-        const cxd = Math.round(dp.x + dp.w / 2);
-        if (e.from === d && pts[0].y === dp.y + dp.h && Math.round(ax + dx) === cxd) {
-          next.set(i, { ...r, points: [{ x: cxd, y: pts[0].y }, { x: cxd, y: pts[n - 1].y }], label: r.label && { ...r.label, x: cxd + 6 } });
+    const attempt = (): "done" | "overlap" | "refused" => {
+      const moved = chain.map((p) => ({ ...p, x: p.x + dx }));
+      const next = new Map<number, Route>();
+      const shift = (pts: { x: number; y: number }[]) => pts.map((q) => ({ x: q.x + dx, y: q.y }));
+      let ok = true;
+      for (const [i, r] of routes) {
+        const e = ir.edges[i];
+        const inner = ids.has(e.from) && ids.has(e.to);
+        const into = !ids.has(e.from) && ids.has(e.to);
+        const outof = ids.has(e.from) && !ids.has(e.to);
+        if (!inner && !into && !outof) continue;
+        const pts = r.points.map((q) => ({ ...q }));
+        const n = pts.length;
+        if (inner) {
+          next.set(i, { ...r, points: shift(pts), label: r.label && { ...r.label, x: r.label.x + dx } });
           continue;
         }
-        // re-end: the last level piece's end and the way down move; a straight route takes a jog half way
-        if (n >= 3 && pts[n - 2].x === pts[n - 1].x && pts[n - 3].y === pts[n - 2].y) {
-          pts[n - 2].x += dx;
-          pts[n - 1].x += dx;
-          next.set(i, { ...r, points: pts });
-        } else if (pts[n - 2].x === pts[n - 1].x) {
-          const a = pts[n - 2];
-          const b = pts[n - 1];
-          const mid = Math.round((a.y + b.y) / 2);
-          next.set(i, { ...r, points: [...pts.slice(0, n - 1), { x: a.x, y: mid }, { x: b.x + dx, y: mid }, { x: b.x + dx, y: b.y }] });
-        } else if (pts[n - 2].y === pts[n - 1].y) {
-          // in by a side: the level piece reaches further or less far
-          pts[n - 1].x += dx;
-          next.set(i, { ...r, points: pts });
-        } else ok = false;
-      } else {
-        if (n >= 3 && pts[0].x === pts[1].x && pts[1].y === pts[2].y) {
-          pts[0].x += dx;
-          pts[1].x += dx;
-          next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
-        } else if (pts[0].x === pts[1].x) {
-          const a = pts[0];
-          const b = pts[1];
-          const mid = Math.round((a.y + b.y) / 2);
-          next.set(i, { ...r, points: [{ x: a.x + dx, y: a.y }, { x: a.x + dx, y: mid }, { x: b.x, y: mid }, ...pts.slice(1)], label: r.label && { ...r.label, x: r.label.x + dx } });
-        } else if (pts[0].y === pts[1].y) {
-          // out by a side: the level piece starts further or less far
-          pts[0].x += dx;
-          next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
-        } else ok = false;
+        if (n < 2) continue;
+        if (into) {
+          // straight down from the decision's bottom vertex when the route leaves that edge: the head now sits under it
+          const cxd = Math.round(dp.x + dp.w / 2);
+          if (e.from === d && pts[0].y === dp.y + dp.h && Math.round(ax + dx) === cxd) {
+            next.set(i, { ...r, points: [{ x: cxd, y: pts[0].y }, { x: cxd, y: pts[n - 1].y }], label: r.label && { ...r.label, x: cxd + 6 } });
+            continue;
+          }
+          // re-end: the last level piece's end and the way down move; a straight route takes a jog half way
+          if (n >= 3 && pts[n - 2].x === pts[n - 1].x && pts[n - 3].y === pts[n - 2].y) {
+            pts[n - 2].x += dx;
+            pts[n - 1].x += dx;
+            next.set(i, { ...r, points: pts });
+          } else if (pts[n - 2].x === pts[n - 1].x) {
+            const a = pts[n - 2];
+            const b = pts[n - 1];
+            const mid = Math.round((a.y + b.y) / 2);
+            next.set(i, { ...r, points: [...pts.slice(0, n - 1), { x: a.x, y: mid }, { x: b.x + dx, y: mid }, { x: b.x + dx, y: b.y }] });
+          } else if (pts[n - 2].y === pts[n - 1].y) {
+            // in by a side: the level piece reaches further or less far
+            pts[n - 1].x += dx;
+            next.set(i, { ...r, points: pts });
+          } else ok = false;
+        } else {
+          if (n >= 3 && pts[0].x === pts[1].x && pts[1].y === pts[2].y) {
+            pts[0].x += dx;
+            pts[1].x += dx;
+            next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
+          } else if (pts[0].x === pts[1].x) {
+            const a = pts[0];
+            const b = pts[1];
+            const mid = Math.round((a.y + b.y) / 2);
+            next.set(i, { ...r, points: [{ x: a.x + dx, y: a.y }, { x: a.x + dx, y: mid }, { x: b.x, y: mid }, ...pts.slice(1)], label: r.label && { ...r.label, x: r.label.x + dx } });
+          } else if (pts[0].y === pts[1].y) {
+            // out by a side: the level piece starts further or less far
+            pts[0].x += dx;
+            next.set(i, { ...r, points: pts, label: r.label && { ...r.label, x: r.label.x + dx } });
+          } else ok = false;
+        }
       }
-    }
-    if (!ok) continue;
-    // refused when it would collide, or leave its container
-    const rest = leaves().filter((p) => !ids.has(p.node.id));
-    const all = [...rest, ...moved];
-    const at = new Map(all.map((p) => [p.node.id, p]));
-    const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-    if (moved.some((m) => rest.some((o) => overlap(m, o)))) continue;
-    const parent = hp.node.parent ? byId.get(hp.node.parent) : undefined;
-    if (parent && moved.some((m) => m.x < parent.x || m.x + m.w > parent.x + parent.w)) continue;
-    const after = new Map(routes);
-    for (const [i, r] of next) after.set(i, r);
-    const crosses = [...next].some(([i, r]) => {
-      if (redrawn.has(i)) return false;
-      const e = ir.edges[i];
-      const ends = [at.get(e.from), at.get(e.to)].filter((p): p is Placed => !!p);
-      return (
-        r.points.some((q, k) => k > 0 && segmentCrosses(all, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
-        [...after].some(([j, o]) => j !== i && !redrawn.has(j) && !(ir.edges[j].to === ir.edges[i].to && ir.edges[j].to === head) && routesCross(r.points, o.points))
-      );
-    });
-    if (crosses) continue;
-    // and no other route runs through a moved box
-    const through = [...routes].some(([i, r]) => {
-      if (next.has(i) || redrawn.has(i)) return false;
-      const e = ir.edges[i];
-      const hit = moved.filter((m) => m.node.id !== e.from && m.node.id !== e.to);
-      return r.points.some((q, k) => k > 0 && segmentCrosses(hit, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, []));
-    });
-    if (through) continue;
-    for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
-    for (const [i, r] of next) routes.set(i, r);
+      if (!ok) return "refused";
+      // refused when it would collide, or leave its container
+      const rest = leaves().filter((p) => !ids.has(p.node.id));
+      const all = [...rest, ...moved];
+      const at = new Map(all.map((p) => [p.node.id, p]));
+      const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      if (moved.some((m) => rest.some((o) => overlap(m, o)))) return "overlap";
+      const parent = hp.node.parent ? byId.get(hp.node.parent) : undefined;
+      if (parent && moved.some((m) => m.x < parent.x || m.x + m.w > parent.x + parent.w)) return "refused";
+      const after = new Map(routes);
+      for (const [i, r] of next) after.set(i, r);
+      const crosses = [...next].some(([i, r]) => {
+        if (redrawn.has(i)) return false;
+        const e = ir.edges[i];
+        const ends = [at.get(e.from), at.get(e.to)].filter((p): p is Placed => !!p);
+        return (
+          r.points.some((q, k) => k > 0 && segmentCrosses(all, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
+          [...after].some(([j, o]) => j !== i && !redrawn.has(j) && !(ir.edges[j].to === ir.edges[i].to && ir.edges[j].to === head) && routesCross(r.points, o.points))
+        );
+      });
+      if (crosses) return "refused";
+      // and no other route runs through a moved box
+      const through = [...routes].some(([i, r]) => {
+        if (next.has(i) || redrawn.has(i)) return false;
+        const e = ir.edges[i];
+        const hit = moved.filter((m) => m.node.id !== e.from && m.node.id !== e.to);
+        return r.points.some((q, k) => k > 0 && segmentCrosses(hit, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, []));
+      });
+      if (through) return "refused";
+      for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
+      for (const [i, r] of next) routes.set(i, r);
+      return "done";
+    };
+    if (attempt() !== "overlap" || !block || dx <= 0 || part !== "runs") continue;
+    // an if block that would land on what stands right of it (19's ¿A? on the other fork branch) gets room there: a
+    // gutter at the first node it would hit, everything from there moved right, a bar or a container across it
+    // stretched, anything else across it refusing it; undone when the move is still refused (PUML-161)
+    const landed = chain.map((p) => ({ ...p, x: p.x + dx }));
+    const hit = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    // the gutter opens at the first node right of the block, on its rows, the block would come to
+    const right = Math.max(...chain.map((p) => p.x + p.w));
+    const [top, bottom] = [Math.min(...chain.map((p) => p.y)), Math.max(...chain.map((p) => p.y + p.h))];
+    if (!leaves().some((o) => !ids.has(o.node.id) && landed.some((m) => hit(m, o)) && o.x >= right)) continue;
+    const cut = Math.min(...leaves().filter((o) => !ids.has(o.node.id) && o.x >= right && o.y < bottom && o.y + o.h > top).map((o) => o.x));
+    const gap = Math.ceil(Math.max(...landed.map((m) => m.x + m.w)) + 2 * BACK_GAP - cut);
+    const undo = openGutter(placed, cut, gap);
+    if (!undo) continue;
+    const savedRoutes = new Map(routes);
+    const out = (x: number) => (x >= cut ? x + gap : x);
+    for (const [i, r] of routes) routes.set(i, { ...r, points: r.points.map((q) => ({ x: out(q.x), y: q.y })), label: r.label && { ...r.label, x: out(r.label.x) } });
+    if (attempt() === "done") continue;
+    undo();
+    routes.clear();
+    for (const [i, r] of savedRoutes) routes.set(i, r);
   }
 }
 

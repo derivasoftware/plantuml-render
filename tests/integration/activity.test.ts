@@ -979,3 +979,31 @@ describe("an elseif row's merge (PUML-160)", () => {
   it("sits with Fin del cruce under the middle of the row's branches, crossing nothing (02)", () => check("02-if-elseif-else"));
   it("sits with Fin del cruce under the middle of the row's branches, crossing nothing, inside a partition (22)", () => check("22-elseif-in-partition"));
 });
+
+describe("an if moved onto its loop's column, room made for it (PUML-161)", () => {
+  it("brings 19's ¿A? and its merge under ¿Más?, the other fork branch right of the loop's way back, crossing nothing", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const more = by("¿Más?");
+    const a = by("¿A?");
+    const merge = placed.find((q) => q.node.kind === "decision" && q.node.classifier === "merge" && ir.edges.some((e) => e.from === by("Hacer A").node.id && e.to === q.node.id))!;
+    for (const p of [a, merge]) expect(Math.abs(centre(p) - centre(more)), `${p.node.label || "merge"} on ¿Más?'s column`).toBeLessThanOrEqual(2);
+    const yes = routes.get(ir.edges.findIndex((e) => e.from === more.node.id && e.to === a.node.id))!.points;
+    expect(yes.every((q) => q.x === centre(more)), "'sí' one vertical line").toBe(true);
+    const back = routes.get(ir.edges.findIndex((e) => e.from === merge.node.id && e.to === more.node.id))!.points;
+    const backX = Math.max(...back.map((q) => q.x));
+    for (const label of ["Intentar", "¿Fallo?"]) expect(by(label).x, `${label} right of ¿Más?'s way back`).toBeGreaterThan(backX);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});

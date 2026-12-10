@@ -41,4 +41,5 @@ verification:
     - tests/integration/activity.test.ts::drops 'sí' straight onto the partition, its insides on the decision's column, crossing nothing
     - tests/integration/activity.test.ts::sits with Fin del cruce under the middle of the row's branches, crossing nothing (02)
     - tests/integration/activity.test.ts::sits with Fin del cruce under the middle of the row's branches, crossing nothing, inside a partition (22)
+    - tests/integration/activity.test.ts::brings 19's ¿A? and its merge under ¿Más?, the other fork branch right of the loop's way back, crossing nothing
   status: DRAFT
