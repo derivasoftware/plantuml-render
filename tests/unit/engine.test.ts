@@ -2282,9 +2282,31 @@ describe("forkMerge and mergeToMiddle (PUML-166)", () => {
     placed.push(at(z, 0, 340, 40, 20));
     routes.set(6, { points: [{ x: 40, y: 350 }, { x: 120, y: 350 }] });
     const ir = doc([f, a, b, m, q, e, z], [...edges, flow("z", "e")]);
-    mergeToMiddle(ir, placed, routes, placed[3], 70);
+    expect(mergeToMiddle(ir, placed, routes, placed[3], 70)).toBe(true);
     expect(["m", "q", "e"].map((id) => centre(placed, id))).toEqual([200, 200, 130]);
     expect(routes.get(5)!.points).toEqual([{ x: 200, y: 310 }, { x: 200, y: 325 }, { x: 130, y: 325 }, { x: 130, y: 340 }]);
+  });
+  it("moves nothing when the chain's way out leaves level, from the side (PUML-169, w2:pC on !108)", () => {
+    const { placed, routes } = scene();
+    // e has a second way in (from z), so the chain stops at q; q's way out to e leaves q's right side
+    const z = n("z", "action");
+    placed[5] = at(e, 280, 340, 20, 20);
+    placed.push(at(z, 400, 340, 40, 20));
+    routes.set(5, { points: [{ x: 160, y: 295 }, { x: 290, y: 295 }, { x: 290, y: 340 }] });
+    routes.set(6, { points: [{ x: 400, y: 350 }, { x: 300, y: 350 }] });
+    const before = new Map(routes);
+    const ir = doc([f, a, b, m, q, e, z], [...edges, flow("z", "e")]);
+    expect(mergeToMiddle(ir, placed, routes, placed[3], 70)).toBe(false);
+    expect(["m", "q"].map((id) => centre(placed, id))).toEqual([130, 130]);
+    for (const [i, r] of before) expect(routes.get(i)).toBe(r);
+  });
+  it("moves nothing when a way into the merge ends level, into its side corner (PUML-169)", () => {
+    const { placed, routes } = scene();
+    routes.set(3, { points: [{ x: 270, y: 180 }, { x: 270, y: 240 }, { x: 140, y: 240 }] });
+    const before = new Map(routes);
+    expect(mergeToMiddle(doc([f, a, b, m, q, e], edges), placed, routes, placed[3], 70)).toBe(false);
+    expect(["m", "q", "e"].map((id) => centre(placed, id))).toEqual([130, 130, 130]);
+    for (const [i, r] of before) expect(routes.get(i)).toBe(r);
   });
 });
 

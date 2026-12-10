@@ -2241,8 +2241,7 @@ export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
     const xs = targets.map((t) => t.x + t.w / 2);
     const dx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2 - (merge.x + merge.w / 2));
     if (dx) {
-      mergeToMiddle(ir, placed, routes, merge, dx);
-      if (bad()) restore(before, beforeRoutes);
+      if (mergeToMiddle(ir, placed, routes, merge, dx) && bad()) restore(before, beforeRoutes);
     }
   }
 }
@@ -2252,9 +2251,12 @@ export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
  * first end or anything else), moved dx sideways (PUML-160, PUML-166): the
  * ways into the merge keep their level piece, now reaching it (or take a jog
  * half way), the chain's insides shift, and its way out to what stays takes
- * a jog half way. The caller checks the result and puts it back if need be.
+ * a jog half way. Both re-endings need a vertical end piece: when a way into
+ * the chain ends level (into a side corner) or its way out starts level,
+ * nothing moves and it answers false (PUML-169, w2:pC on !108). Otherwise it
+ * answers true; the caller checks the result and puts it back if need be.
  */
-export function mergeToMiddle(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, merge: Placed, dx: number): void {
+export function mergeToMiddle(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, merge: Placed, dx: number): boolean {
   const byId = new Map(placed.map((p) => [p.node.id, p]));
   const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.kind === "flow");
   const chain = [merge];
@@ -2267,6 +2269,13 @@ export function mergeToMiddle(ir: RenderIr, placed: Placed[], routes: Map<number
     if (n.node.kind !== "action" && n.node.kind !== "end") break;
   }
   const ids = new Set(chain.map((p) => p.node.id));
+  const fits = flows.every(({ e, i }) => {
+    const pts = routes.get(i)?.points;
+    if (!pts || ids.has(e.from) === ids.has(e.to)) return true;
+    const n = pts.length;
+    return n >= 2 && (ids.has(e.to) ? pts[n - 2].x === pts[n - 1].x : pts[0].x === pts[1].x);
+  });
+  if (!fits) return false;
   for (const { e, i } of flows) {
     const r = routes.get(i);
     if (!r) continue;
@@ -2291,6 +2300,7 @@ export function mergeToMiddle(ir: RenderIr, placed: Placed[], routes: Map<number
     }
   }
   for (const p of chain) p.x += dx;
+  return true;
 }
 
 /**
@@ -2322,7 +2332,7 @@ export function forkMerge(ir: RenderIr, placed: Placed[], routes: Map<number, Ro
     if (!dx) continue;
     const xs0 = new Map(placed.map((p) => [p, p.x]));
     const before = new Map(routes);
-    mergeToMiddle(ir, placed, routes, merge, dx);
+    if (!mergeToMiddle(ir, placed, routes, merge, dx)) continue;
     const moved = placed.filter((p) => p.x !== xs0.get(p));
     const changed = [...routes].filter(([i, r]) => before.get(i) !== r);
     const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
