@@ -2273,6 +2273,36 @@ describe("onAxis with straight runs (PUML-154)", () => {
   });
 });
 
+describe("onAxis with a partition as a while's body (PUML-159)", () => {
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  // a while w (x 100..200); its body the partition p, laid out on its own (a childless box here) at x 160..300, the
+  // way in reaching its top at the port x 190 its insides line up with; then z after the loop
+  const w: IrNode = { id: "w", kind: "decision", label: "w?" };
+  const z: IrNode = { id: "z", kind: "action", label: "z" };
+  const scene = (inside?: IrNode) => {
+    const p = container("p");
+    const ir = doc([w, p, z, ...(inside ? [inside] : [])], [flow("w", "p", "sí"), flow("p", "w"), flow("w", "z", "no")]);
+    const placed = [at(w, 100, 0, 100, 40), at(p, 160, 100, 140, 120), at(z, 100, 300, 100, 40), ...(inside ? [at(inside, 270, 130, 25, 30)] : [])];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 70 }, { x: 190, y: 70 }, { x: 190, y: 100 }] }],
+      [1, { points: [{ x: 230, y: 220 }, { x: 230, y: 240 }, { x: 320, y: 240 }, { x: 320, y: 20 }, { x: 200, y: 20 }] }],
+      [2, { points: [{ x: 100, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 300 }] }],
+    ]);
+    return { ir, placed, routes };
+  };
+  it("moves the partition so that its port, not its centre, comes under the decision, the way in one straight piece", () => {
+    const { ir, placed, routes } = scene();
+    onAxis(ir, placed, routes, "runs");
+    expect(placed[1].x).toBe(120);
+    expect(routes.get(0)!.points).toEqual([{ x: 150, y: 40 }, { x: 150, y: 100 }]);
+  });
+  it("leaves a container that holds nodes in this level where it is (c clear of where it would go: only that rule keeps it)", () => {
+    const { ir, placed, routes } = scene({ id: "c", kind: "action", label: "c", parent: "p" });
+    onAxis(ir, placed, routes, "runs");
+    expect(placed[1].x).toBe(160);
+  });
+});
+
 describe("rowAxis (PUML-157)", () => {
   // an elseif row: d1 (x 0..100) then d2 beside it (x 140..240); d1's 'sí' a, d2's 'sí' b and its else c, all into m
   const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });

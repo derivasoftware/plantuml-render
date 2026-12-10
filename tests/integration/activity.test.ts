@@ -931,3 +931,26 @@ describe("an if inside a loop's body (PUML-158)", () => {
     }
   });
 });
+
+describe("a while whose body is a partition (PUML-159)", () => {
+  it("drops 'sí' straight onto the partition, its insides on the decision's column, crossing nothing", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const d = by("¿Quedan?");
+    const yes = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.label === "sí"))!.points;
+    expect(yes.every((q) => q.x === centre(d)), "'sí' one vertical line under ¿Quedan?").toBe(true);
+    for (const label of ["Leer", "¿Roto?", "Guardar"]) expect(Math.abs(centre(by(label)) - centre(d)), `${label} on the column`).toBeLessThanOrEqual(2);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});
