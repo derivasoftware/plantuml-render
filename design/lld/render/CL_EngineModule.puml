@@ -45,6 +45,12 @@ namespace render.engine {
   class joinAtMerges <<function>> {
     + joinAtMerges()
   }
+  class loopBackRoutes <<function>> {
+    + loopBackRoutes()
+  }
+  class segmentCrosses <<function>> {
+    + segmentCrosses()
+  }
   class layout <<function>> {
     + layout()
   }

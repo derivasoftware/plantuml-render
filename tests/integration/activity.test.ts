@@ -384,3 +384,37 @@ describe("branches that rejoin at a merge (PUML-140)", () => {
     expect(tops(svg).get("merge-1")! - [...bars][0]).toBeGreaterThan(0);
   });
 });
+
+describe("a loop's way back (PUML-141)", () => {
+  const edgePath = (svg: string, from: string, to: string) =>
+    new RegExp(`data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`).exec(svg)?.[1] ?? "";
+  const pts = (d: string) => [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  const box = (svg: string, id: string) => {
+    const m = new RegExp(`data-id="${id}"[^>]*>(?:<title>[^<]*</title>)?<path [^>]*d="([^"]*)"`).exec(svg)!;
+    const p = pts(m[1].replace(/(^|\s)(-?[\d.]+),/g, "$1L$2,"));
+    return { x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) };
+  };
+
+  it("leaves a while's body from below and enters its decision from the side, not where the loop leaves", async () => {
+    const ir = await pumlToIr("@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n");
+    const svg = await renderSvg(ir);
+    const back = pts(edgePath(svg, "action-1", "decision-1"));
+    const d = box(svg, "decision-1");
+    const end = back[back.length - 1];
+    expect(end.y).toBe(Math.round((d.y0 + d.y1) / 2));
+    expect(end.x === d.x1 || end.x === d.x0).toBe(true);
+    expect(back[1].y).toBeGreaterThan(back[0].y); // down out of the body first
+  });
+
+  it("never leaves the merge of an if inside a while from its top corner, where the branches enter", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "10-while-nested-if.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const merge = ir.nodes.find((n) => n.classifier === "merge")!.id;
+    const loop = ir.nodes.find((n) => n.kind === "decision" && n.label.includes("tareas"))!.id;
+    const back = pts(edgePath(svg, merge, loop));
+    const m = box(svg, merge);
+    expect(back[0].y).toBe(Math.round((m.y0 + m.y1) / 2));
+    expect(back[1].y).toBe(back[0].y); // out sideways from a corner
+  });
+});

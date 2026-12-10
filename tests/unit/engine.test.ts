@@ -3,7 +3,7 @@
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
-// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges
+// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses
 import { describe, expect, it } from "vitest";
 
 import {
@@ -22,6 +22,9 @@ import {
   headerText,
   JOIN_GAP,
   joinAtMerges,
+  BACK_GAP,
+  loopBackRoutes,
+  segmentCrosses,
   labelBox,
   layout,
   layoutLanes,
@@ -1423,5 +1426,73 @@ describe("emitEdge without a head", () => {
     const route = { points: [{ x: 20, y: 20 }, { x: 20, y: 80 }] };
     expect(emitEdge(edge, byId, "p-", route).path).toContain("marker-end");
     expect(emitEdge(edge, byId, "p-", { ...route, head: false }).path).not.toContain("marker-end");
+  });
+});
+
+describe("loopBackRoutes", () => {
+  const at = (id: string, kind: "action" | "decision", x: number, y: number, w = 60, h = 40) => ({ node: { id, kind, label: id }, x, y, w, h });
+  const flow = (from: string, to: string, label?: string) => ({ from, to, kind: "flow" as const, ...(label ? { label } : {}) });
+  const ir = (nodes: { node: { id: string; kind: string } }[], edges: ReturnType<typeof flow>[]): RenderIr =>
+    ({ nodes: nodes.map((n) => n.node), edges }) as unknown as RenderIr;
+  const elk = { points: [{ x: 0, y: 0 }, { x: 0, y: -1 }] };
+
+  it("takes a repeat's way back from its condition's right corner up a channel into its entry's right corner, the label at its start", () => {
+    const entry = at("e", "decision", 100, 0, 20, 20);
+    const body = at("b", "action", 80, 60);
+    const cond = at("c", "decision", 90, 140, 40, 20);
+    const routes = new Map([[2, elk]]);
+    loopBackRoutes(ir([entry, body, cond], [flow("e", "b"), flow("b", "c"), flow("c", "e", "sí")]), [entry, body, cond], routes);
+    const x = 140 + BACK_GAP; // right of the body, the widest it passes
+    expect(routes.get(2)?.points).toEqual([{ x: 130, y: 150 }, { x, y: 150 }, { x, y: 10 }, { x: 120, y: 10 }]);
+    expect(routes.get(2)?.label).toEqual({ x: 134, y: 146, w: 14, h: 14 });
+  });
+
+  it("drops a while's way back below its body before the channel", () => {
+    const cond = at("c", "decision", 80, 0, 60, 20);
+    const body = at("b", "action", 80, 60);
+    const routes = new Map([[1, elk]]);
+    loopBackRoutes(ir([cond, body], [flow("c", "b"), flow("b", "c")]), [cond, body], routes);
+    const x = 140 + BACK_GAP;
+    expect(routes.get(1)?.points).toEqual([{ x: 110, y: 100 }, { x: 110, y: 108 }, { x, y: 108 }, { x, y: 10 }, { x: 140, y: 10 }]);
+  });
+
+  it("sends a source already right of its target straight up", () => {
+    const top = at("t", "action", 0, 0);
+    const back = at("s", "action", 120, 100);
+    const routes = new Map([[0, elk]]);
+    loopBackRoutes(ir([top, back, at("d", "decision", 0, 200)], [flow("s", "t")]), [top, back], routes);
+    expect(routes.get(0)?.points).toEqual([{ x: 150, y: 100 }, { x: 150, y: 20 }, { x: 60, y: 20 }]);
+  });
+
+  it("goes round the left when a node beside the target takes the right, and keeps its route when both sides are taken", () => {
+    const cond = at("c", "decision", 80, 0, 60, 20);
+    const body = at("b", "action", 80, 60);
+    const right = at("r", "action", 160, 0, 40, 20);
+    const routes = new Map([[1, elk]]);
+    loopBackRoutes(ir([cond, body, right], [flow("c", "b"), flow("b", "c")]), [cond, body, right], routes);
+    const x = 80 - BACK_GAP;
+    expect(routes.get(1)?.points).toEqual([{ x: 110, y: 100 }, { x: 110, y: 108 }, { x, y: 108 }, { x, y: 10 }, { x: 80, y: 10 }]);
+    const left = at("l", "action", 20, 0, 40, 20);
+    const boxed = new Map([[1, elk]]);
+    loopBackRoutes(ir([cond, body, right, left], [flow("c", "b"), flow("b", "c")]), [cond, body, right, left], boxed);
+    expect(boxed.get(1)).toBe(elk);
+  });
+
+  it("leaves a diagram without a decision, such as a state machine, as it was", () => {
+    const a = at("a", "action", 0, 0);
+    const b = at("b", "action", 0, 100);
+    const routes = new Map([[1, elk]]);
+    loopBackRoutes(ir([a, b], [flow("a", "b"), flow("b", "a")]), [a, b], routes);
+    expect(routes.get(1)).toBe(elk);
+  });
+});
+
+describe("segmentCrosses", () => {
+  const n = { node: { id: "n", kind: "action" as const, label: "n" }, x: 10, y: 10, w: 20, h: 20 };
+  it("says whether a segment passes through a node, ignoring the skipped ones and a touch on an edge", () => {
+    expect(segmentCrosses([n], 0, 20, 40, 20, [])).toBe(true);
+    expect(segmentCrosses([n], 0, 20, 40, 20, [n])).toBe(false);
+    expect(segmentCrosses([n], 30, 0, 30, 40, [])).toBe(false);
+    expect(segmentCrosses([n], 0, 5, 40, 5, [])).toBe(false);
   });
 });
