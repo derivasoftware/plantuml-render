@@ -28,4 +28,8 @@ verification:
     - tests/integration/activity.test.ts::brings its way back into the decision's right corner and takes 'no' down the left, round the partition
     - tests/integration/activity.test.ts::sits right of the loop between its top and its condition, on the way back, and what follows comes under the condition
     - tests/integration/activity.test.ts::keeps its way back on the right and its exit on the left, the other branch making room
+    - tests/integration/activity.test.ts::draws 06-repeat's loop as one column, with no crossings
+    - tests/integration/activity.test.ts::draws 07-repeat-backward's loop as one column, with no crossings
+    - tests/integration/activity.test.ts::draws 08-repeat-break's loop as one column, with no crossings
+    - tests/integration/activity.test.ts::draws 09-while's loop as one column, with no crossings
   status: DRAFT

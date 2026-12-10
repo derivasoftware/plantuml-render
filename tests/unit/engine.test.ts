@@ -2095,3 +2095,93 @@ describe("a loop beside another one (PUML-152)", () => {
     expect(JSON.stringify(placed.map((r) => [r.node.id, r.x, r.w]))).toBe(before);
   });
 });
+
+describe("onAxis with straight runs (PUML-154)", () => {
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const node = (id: string, kind: "action" | "decision", extra: Partial<IrNode> = {}): IrNode => ({ id, kind, label: id, ...extra });
+  const centre = (placed: ReturnType<typeof at>[], id: string) => {
+    const p = placed.find((q) => q.node.id === id)!;
+    return p.x + p.w / 2;
+  };
+  it("moves a node with one way in under the node before it, when that one has one way out", () => {
+    // (a drawing with no decision is left as the layout drew it; k stands apart)
+    const ir = doc([node("t", "action"), node("u", "action"), node("k", "decision")], [flow("t", "u")]);
+    const placed = [at(ir.nodes[0], 100, 0, 100, 40), at(ir.nodes[1], 60, 100, 100, 40)];
+    const routes = new Map([[0, { points: [{ x: 150, y: 40 }, { x: 150, y: 70 }, { x: 110, y: 70 }, { x: 110, y: 100 }] }]]);
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "u")).toBe(150);
+    expect(routes.get(0)!.points.at(-1)).toEqual({ x: 150, y: 100 });
+  });
+  it("leaves a lone survivor to its decision (PUML-135)", () => {
+    const ir = doc([node("t", "action"), node("u", "action", { under: "d" }), node("k", "decision")], [flow("t", "u")]);
+    const placed = [at(ir.nodes[0], 100, 0, 100, 40), at(ir.nodes[1], 60, 100, 100, 40)];
+    const routes = new Map([[0, { points: [{ x: 150, y: 40 }, { x: 150, y: 70 }, { x: 110, y: 70 }, { x: 110, y: 100 }] }]]);
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "u")).toBe(110);
+  });
+  // a while w (x 100..200) with its body a off to the right; its way back as the layout drew it runs up x 130,
+  // through where a would go
+  const loop = doc([node("w", "decision"), node("a", "action"), node("z", "action")], [flow("w", "a", "sí"), flow("a", "w"), flow("w", "z", "no")]);
+  const loopScene = () => {
+    const placed = [at(loop.nodes[0], 100, 0, 100, 40), at(loop.nodes[1], 160, 100, 100, 40), at(loop.nodes[2], 100, 300, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 70 }, { x: 210, y: 70 }, { x: 210, y: 100 }] }],
+      [1, { points: [{ x: 210, y: 140 }, { x: 210, y: 160 }, { x: 130, y: 160 }, { x: 130, y: 50 }, { x: 90, y: 50 }, { x: 90, y: 20 }, { x: 100, y: 20 }] }],
+      [2, { points: [{ x: 150, y: 40 }, { x: 150, y: 300 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("moves a while's body under its decision before the loop rules, the way back they redraw not refusing it", () => {
+    const { placed, routes } = loopScene();
+    onAxis(loop, placed, routes, "runs");
+    expect(centre(placed, "a")).toBe(150);
+  });
+  it("after the loop rules, a way back the body would cross still refuses the move", () => {
+    const { placed, routes } = loopScene();
+    onAxis(loop, placed, routes);
+    expect(centre(placed, "a")).toBe(210);
+  });
+  it("moves what follows a break's test under it, its branch out of the loop being redrawn", () => {
+    // repeat: t, then f? (break to x), then p, then q? (back to t, or on to z)
+    const ir = doc(
+      [node("t", "action"), node("f", "decision"), node("p", "action"), node("q", "decision"), node("z", "action"), node("x", "action")],
+      [flow("t", "f"), flow("f", "x", "sí"), flow("f", "p", "no"), flow("p", "q"), flow("q", "t", "sí"), flow("q", "z", "no")],
+    );
+    const placed = [
+      at(ir.nodes[0], 100, 0, 100, 40), at(ir.nodes[1], 100, 100, 100, 40), at(ir.nodes[2], 40, 200, 100, 40),
+      at(ir.nodes[3], 100, 300, 100, 40), at(ir.nodes[4], 100, 400, 100, 40), at(ir.nodes[5], 300, 500, 100, 40),
+    ];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 100 }] }],
+      [1, { points: [{ x: 200, y: 120 }, { x: 350, y: 120 }, { x: 350, y: 500 }] }],
+      [2, { points: [{ x: 150, y: 140 }, { x: 150, y: 170 }, { x: 90, y: 170 }, { x: 90, y: 200 }] }],
+      [3, { points: [{ x: 90, y: 240 }, { x: 90, y: 270 }, { x: 150, y: 270 }, { x: 150, y: 300 }] }],
+      [4, { points: [{ x: 200, y: 320 }, { x: 230, y: 320 }, { x: 230, y: 20 }, { x: 200, y: 20 }] }],
+      [5, { points: [{ x: 150, y: 340 }, { x: 150, y: 400 }] }],
+    ]);
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "p")).toBe(150);
+  });
+  it("never starts at an if's branch, nor moves an if's decision", () => {
+    // t, then the if d? with branches a (then c) and b, into the merge m
+    const ir = doc(
+      [node("t", "action"), node("d", "decision"), node("a", "action"), node("c", "action"), node("b", "action"), { id: "m", kind: "decision", label: "", classifier: "merge" }],
+      [flow("t", "d"), flow("d", "a"), flow("d", "b"), flow("a", "c"), flow("c", "m"), flow("b", "m")],
+    );
+    const placed = [
+      at(ir.nodes[0], 300, 0, 100, 40), at(ir.nodes[1], 200, 100, 100, 40), at(ir.nodes[2], 50, 200, 100, 40),
+      at(ir.nodes[3], 80, 300, 100, 40), at(ir.nodes[4], 350, 200, 100, 40), at(ir.nodes[5], 240, 400, 20, 20),
+    ];
+    const routes = new Map([
+      [0, { points: [{ x: 350, y: 40 }, { x: 350, y: 70 }, { x: 250, y: 70 }, { x: 250, y: 100 }] }],
+      [1, { points: [{ x: 200, y: 120 }, { x: 100, y: 120 }, { x: 100, y: 200 }] }],
+      [2, { points: [{ x: 300, y: 120 }, { x: 400, y: 120 }, { x: 400, y: 200 }] }],
+      [3, { points: [{ x: 100, y: 240 }, { x: 100, y: 270 }, { x: 130, y: 270 }, { x: 130, y: 300 }] }],
+      [4, { points: [{ x: 130, y: 340 }, { x: 130, y: 410 }, { x: 240, y: 410 }] }],
+      [5, { points: [{ x: 400, y: 240 }, { x: 400, y: 410 }, { x: 260, y: 410 }] }],
+    ]);
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "c")).toBe(130);
+    expect(centre(placed, "d")).toBe(250);
+  });
+});

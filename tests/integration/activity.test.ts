@@ -812,3 +812,29 @@ describe("a while beside another fork branch (PUML-152)", () => {
     }
   });
 });
+
+describe("a loop's body on its axis (PUML-154)", () => {
+  // each loop drawn as one column, as PlantUML does: the nodes listed share their centre
+  const column = async (name: string, labels: string[]) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const cx = labels.map((label) => {
+      const p = placed.find((q) => q.node.label === label)!;
+      return p.x + p.w / 2;
+    });
+    for (const [k, x] of cx.entries()) expect(Math.abs(x - cx[0]), `${labels[k]} under ${labels[0]}`).toBeLessThanOrEqual(2);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("draws 06-repeat's loop as one column, with no crossings", () => column("06-repeat", ["Generar cuerpo", "Comparar", "¿Cambió?", "Publicar"]));
+  it("draws 07-repeat-backward's loop as one column, with no crossings", () => column("07-repeat-backward", ["Pedir dato", "Validar", "¿Inválido?", "Guardar"]));
+  it("draws 08-repeat-break's loop as one column, with no crossings", () => column("08-repeat-break", ["Leer línea", "¿Fin de fichero?", "Procesar línea", "¿Más?"]));
+  it("draws 09-while's loop as one column, with no crossings", () => column("09-while", ["¿Quedan comentarios?", "Reescribir comentario", "Informar"]));
+});
