@@ -1793,7 +1793,11 @@ const ROW_GAP = 12;
  * level, then down into its node. A node the move would run into, further
  * along the row, moves right to keep the gap it had. Refused, all left as
  * the layout made it, when a moved box would overlap another node or a new
- * route would cross a node or another route.
+ * route would cross a node or another route. Then the merge the row's
+ * branches all meet at, with the straight chain after it, comes under the
+ * middle of the row (PUML-160), as PlantUML's bar drops from its middle;
+ * refused on its own the same way, or when the merge has a way in from
+ * anything but the row's branches.
  */
 export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
   const row = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge" && (n.beside || ir.nodes.some((m) => m.beside === n.id)));
@@ -1861,7 +1865,7 @@ export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
   const leaves = placed.filter((p) => p.node.kind !== "container");
   const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const container = (p: Placed) => (p.node.parent ? byId.get(p.node.parent) : undefined);
-  const bad =
+  const bad = () =>
     leaves.some((a, k) => leaves.some((b, l) => l > k && overlap(a, b))) ||
     leaves.some((p) => {
       const c = container(p);
@@ -1875,10 +1879,61 @@ export function rowAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
         [...routes].some(([j, o]) => j > i && ir.edges[j].to !== e.to && ir.edges[j].from !== e.from && routesCross(r.points, o.points))
       );
     });
-  if (!bad) return;
-  for (const [p, x] of saved) p.x = x;
-  routes.clear();
-  for (const [i, r] of savedRoutes) routes.set(i, r);
+  const restore = (xs: Map<Placed, number>, rs: Map<number, Route>) => {
+    for (const [p, x] of xs) p.x = x;
+    routes.clear();
+    for (const [i, r] of rs) routes.set(i, r);
+  };
+  if (bad()) return restore(saved, savedRoutes);
+  // refused on its own: the row stays drawn as above
+  const before = new Map(placed.map((p) => [p, p.x]));
+  const beforeRoutes = new Map(routes);
+  // the merge the row's branches meet at, and the straight chain after it, under the middle of the row's branches
+  // (PUML-160: PlantUML's bar spans them and drops from its middle)
+  const merges = [...new Set(targets.flatMap((t) => flows.filter(({ e }) => e.from === t.node.id).map(({ e }) => e.to)))];
+  const merge = merges.length === 1 ? byId.get(merges[0]) : undefined;
+  const into = merge ? flows.filter(({ e }) => e.to === merge.node.id) : [];
+  if (merge && merge.node.classifier === "merge" && into.every(({ e }) => targets.some((t) => t.node.id === e.from))) {
+    const xs = targets.map((t) => t.x + t.w / 2);
+    const dx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2 - (merge.x + merge.w / 2));
+    if (dx) {
+      const chain = [merge];
+      for (;;) {
+        const outs = flows.filter(({ e }) => e.from === chain[chain.length - 1].node.id);
+        if (outs.length !== 1) break;
+        const n = byId.get(outs[0].e.to);
+        if (!n || chain.includes(n) || n.node.kind === "container" || flows.filter(({ e }) => e.to === n.node.id).length !== 1) break;
+        chain.push(n);
+        if (n.node.kind !== "action" && n.node.kind !== "end") break;
+      }
+      const ids = new Set(chain.map((p) => p.node.id));
+      for (const { e, i } of flows) {
+        const r = routes.get(i);
+        if (!r) continue;
+        const pts = r.points.map((q) => ({ ...q }));
+        const n = pts.length;
+        if (ids.has(e.from) && ids.has(e.to)) routes.set(i, { ...r, points: pts.map((q) => ({ ...q, x: q.x + dx })) });
+        else if (ids.has(e.to)) {
+          // into the merge's top: the last level piece reaches the new place, or a jog half way
+          if (n >= 3 && pts[n - 2].x === pts[n - 1].x && pts[n - 3].y === pts[n - 2].y) {
+            pts[n - 2].x += dx;
+            pts[n - 1].x += dx;
+          } else {
+            const a = pts[n - 2];
+            const ym = Math.round((a.y + pts[n - 1].y) / 2);
+            pts.splice(n - 1, 0, { x: a.x, y: ym }, { x: pts[n - 1].x + dx, y: ym });
+            pts[pts.length - 1].x += dx;
+          }
+          routes.set(i, { ...r, points: pts });
+        } else if (ids.has(e.from)) {
+          const ym = Math.round((pts[0].y + pts[1].y) / 2);
+          routes.set(i, { ...r, points: [{ x: pts[0].x + dx, y: pts[0].y }, { x: pts[0].x + dx, y: ym }, { x: pts[0].x, y: ym }, ...pts.slice(1)] });
+        }
+      }
+      for (const p of chain) p.x += dx;
+      if (bad()) restore(before, beforeRoutes);
+    }
+  }
 }
 
 /** How far above a merge diamond the branches that rejoin there meet on a bar: room for one arrowhead (PUML-140). */

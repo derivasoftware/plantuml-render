@@ -2310,8 +2310,9 @@ describe("rowAxis (PUML-157)", () => {
   const m: IrNode = { id: "m", kind: "decision", label: "", classifier: "merge" };
   const nodes = [node("d1", "decision"), node("d2", "decision", { beside: "d1" }), node("a", "action"), node("b", "action"), node("c", "action"), m];
   const edges = [flow("d1", "a", "sí"), flow("d1", "d2"), flow("d2", "b", "sí"), flow("d2", "c", "no"), flow("a", "m"), flow("b", "m"), flow("c", "m")];
-  const scene = (extra: { nodes?: IrNode[]; at?: ReturnType<typeof at>[] } = {}) => {
-    const ir = doc([...nodes, ...(extra.nodes ?? [])], edges);
+  // held: m has a way in from z too, so it stays where it is (PUML-160)
+  const scene = (extra: { nodes?: IrNode[]; at?: ReturnType<typeof at>[]; held?: boolean } = {}) => {
+    const ir = extra.held ? doc([...nodes, node("z", "action"), ...(extra.nodes ?? [])], [...edges, flow("z", "m")]) : doc([...nodes, ...(extra.nodes ?? [])], edges);
     const placed = [
       at(ir.nodes[0], 0, 0, 100, 40), at(ir.nodes[1], 140, 0, 100, 40), at(ir.nodes[2], 10, 100, 60, 40),
       at(ir.nodes[3], 140, 100, 60, 40), at(ir.nodes[4], 210, 100, 80, 40), at(m, 135, 200, 20, 20), ...(extra.at ?? []),
@@ -2328,7 +2329,7 @@ describe("rowAxis (PUML-157)", () => {
     return { ir, placed, routes };
   };
   it("drops each decision's 'sí' straight from its bottom vertex, its node moved under it, its way out along", () => {
-    const { ir, placed, routes } = scene();
+    const { ir, placed, routes } = scene({ held: true });
     rowAxis(ir, placed, routes);
     expect(placed[2].x + placed[2].w / 2).toBe(50);
     expect(routes.get(0)!.points).toEqual([{ x: 50, y: 40 }, { x: 50, y: 100 }]);
@@ -2351,7 +2352,7 @@ describe("rowAxis (PUML-157)", () => {
     expect(routes.get(3)!.label).toMatchObject({ x: 244, y: 16 });
   });
   it("keeps the end of a way out that ran straight down into the next node, with a jog half way", () => {
-    const { ir, placed, routes } = scene();
+    const { ir, placed, routes } = scene({ held: true });
     routes.set(4, { points: [{ x: 40, y: 140 }, { x: 40, y: 200 }] });
     placed[5].x = 30; // m under a: a's way into it straight down
     rowAxis(ir, placed, routes);
@@ -2365,5 +2366,39 @@ describe("rowAxis (PUML-157)", () => {
     const before = JSON.stringify([placed.map((p) => p.x), [...routes]]);
     rowAxis(ir, placed, routes);
     expect(JSON.stringify([placed.map((p) => p.x), [...routes]])).toBe(before);
+  });
+  it("brings the merge the row meets at under the middle of the row's branches, their level pieces reaching it (PUML-160)", () => {
+    const { ir, placed, routes } = scene();
+    rowAxis(ir, placed, routes);
+    // a's centre 50, c's 272 once the row is drawn: the middle 161
+    expect(placed[5].x + placed[5].w / 2).toBe(161);
+    expect(routes.get(4)!.points).toEqual([{ x: 50, y: 140 }, { x: 50, y: 180 }, { x: 161, y: 180 }, { x: 161, y: 200 }]);
+    expect(routes.get(6)!.points.at(-1)).toEqual({ x: 161, y: 200 });
+  });
+  it("takes the straight chain after the merge along, the chain's way out to what stays with a jog half way (PUML-160)", () => {
+    const [f, g, h] = [node("f", "action"), node("g", "action"), node("h", "decision")];
+    const ir = doc([...nodes, f, g, h], [...edges, flow("m", "f"), flow("f", "g"), flow("g", "h"), flow("z", "h")]);
+    const { placed, routes } = scene();
+    placed.push(at(f, 115, 260, 60, 30), at(g, 115, 320, 60, 30), at(h, 95, 400, 100, 40));
+    routes.set(7, { points: [{ x: 145, y: 220 }, { x: 145, y: 260 }] });
+    routes.set(8, { points: [{ x: 145, y: 290 }, { x: 145, y: 320 }] });
+    routes.set(9, { points: [{ x: 145, y: 350 }, { x: 145, y: 400 }] });
+    rowAxis(ir, placed, routes);
+    expect([f, g].map((n) => { const p = placed.find((q) => q.node === n)!; return p.x + p.w / 2; })).toEqual([161, 161]);
+    expect(placed.find((q) => q.node === h)!.x).toBe(95);
+    expect(routes.get(9)!.points).toEqual([{ x: 161, y: 350 }, { x: 161, y: 375 }, { x: 145, y: 375 }, { x: 145, y: 400 }]);
+  });
+  it("leaves a merge with a way in from outside the row where it is (PUML-160)", () => {
+    const { ir, placed, routes } = scene({ held: true });
+    rowAxis(ir, placed, routes);
+    expect(placed[5].x).toBe(135);
+  });
+  it("leaves the merge where it is when it would overlap a node, the row still drawn (PUML-160)", () => {
+    const o = node("o", "action");
+    const { ir, placed, routes } = scene({ nodes: [o] });
+    placed.push(at(o, 160, 195, 20, 30));
+    rowAxis(ir, placed, routes);
+    expect(placed[5].x).toBe(135);
+    expect(placed[2].x + placed[2].w / 2).toBe(50);
   });
 });

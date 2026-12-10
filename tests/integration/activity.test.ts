@@ -3,23 +3,44 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { flowLayout, layout, loopExits, renderSvg, routesCross, segmentCrosses } from "../../src/render/engine.js";
+import {
+  flowLayout,
+  layout,
+  loopExits,
+  renderSvg,
+  routesCross,
+  segmentCrosses,
+} from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
 
 const kinds = (ir: RenderIr) => ir.nodes.map((n) => n.kind);
 const flows = (ir: RenderIr) =>
-  ir.edges.filter((e) => e.kind === "flow").map((e) => `${e.from}>${e.to}${e.label ? ":" + e.label : ""}`);
+  ir.edges
+    .filter((e) => e.kind === "flow")
+    .map((e) => `${e.from}>${e.to}${e.label ? ":" + e.label : ""}`);
 
-const ISSUE = "@startuml demo2\nstart\n:Read input;\nif (valid?) then (yes)\n  :Process;\nelse (no)\n  :Reject;\nendif\nstop\n@enduml\n";
+const ISSUE =
+  "@startuml demo2\nstart\n:Read input;\nif (valid?) then (yes)\n  :Process;\nelse (no)\n  :Reject;\nendif\nstop\n@enduml\n";
 
 describe("activity frontend", () => {
   it("folds if/elseif/else with branch labels into chained decisions", async () => {
     const ir = await pumlToIr(
       "@startuml\nstart\n:a;\nif (x?) then (yes)\n  :b;\nelseif (y?) then (maybe)\n  :c;\nelse (no)\n  :d;\nendif\n:e;\nstop\n@enduml\n",
     );
-    expect(kinds(ir)).toEqual(["start", "action", "decision", "action", "decision", "action", "action", "decision", "action", "end"]);
+    expect(kinds(ir)).toEqual([
+      "start",
+      "action",
+      "decision",
+      "action",
+      "decision",
+      "action",
+      "action",
+      "decision",
+      "action",
+      "end",
+    ]);
     expect(flows(ir)).toEqual([
       "start-1>action-1",
       "action-1>decision-1",
@@ -59,7 +80,9 @@ describe("activity frontend", () => {
     const ir = await pumlToIr(
       "@startuml\nstart\nfork\n  :a;\nfork again\n  :b;\nend fork\nfork\n  :c;\nfork again\n  :d;\nend merge\nsplit\n  :e;\nsplit again\n  :f;\nend split\nswitch (m?)\ncase (1)\n  :g;\ncase (2)\n  :h;\nendswitch\nstop\n@enduml\n",
     );
-    expect(ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier)).toEqual(["fork", "join", "fork", "split", "split"]);
+    expect(
+      ir.nodes.filter((n) => n.kind === "bar").map((n) => n.classifier),
+    ).toEqual(["fork", "join", "fork", "split", "split"]);
     expect(flows(ir)).toEqual(
       expect.arrayContaining([
         "fork-1>action-1",
@@ -93,21 +116,44 @@ describe("activity frontend", () => {
     expect(lanes.map((n) => n.label)).toEqual(["Customer", "Shop"]);
     const by = (id: string) => ir.nodes.find((n) => n.id === id)!;
     expect(by("action-1")).toMatchObject({ label: "Browse", parent: "lane-1" });
-    expect(by("partition-1")).toMatchObject({ kind: "container", classifier: "partition", label: "Billing", parent: "lane-2" });
-    expect(by("action-2")).toMatchObject({ label: "Charge", parent: "partition-1" });
-    expect(by("note-1")).toMatchObject({ kind: "note", label: "nightly", parent: "partition-1" });
-    expect(ir.edges).toContainEqual({ from: "note-1", to: "action-2", kind: "attachment" });
+    expect(by("partition-1")).toMatchObject({
+      kind: "container",
+      classifier: "partition",
+      label: "Billing",
+      parent: "lane-2",
+    });
+    expect(by("action-2")).toMatchObject({
+      label: "Charge",
+      parent: "partition-1",
+    });
+    expect(by("note-1")).toMatchObject({
+      kind: "note",
+      label: "nightly",
+      parent: "partition-1",
+    });
+    expect(ir.edges).toContainEqual({
+      from: "note-1",
+      to: "action-2",
+      kind: "attachment",
+    });
     expect(flows(ir)).toContain("action-1>action-2:picked");
-    expect(by("action-3")).toMatchObject({ label: "Receive", parent: "lane-1" });
+    expect(by("action-3")).toMatchObject({
+      label: "Receive",
+      parent: "lane-1",
+    });
     expect(flows(ir).some((f) => f.endsWith(">action-4"))).toBe(false);
   });
 
   it("validates against the schema and leaves class diagrams alone", async () => {
     const ir = await pumlToIr(ISSUE);
     expect(validateIr(JSON.parse(JSON.stringify(ir))).notice).toBeUndefined();
-    const cls = await pumlToIr("@startuml\nclass A\nclass B\nA --> B\n@enduml\n");
+    const cls = await pumlToIr(
+      "@startuml\nclass A\nclass B\nA --> B\n@enduml\n",
+    );
     expect(kinds(cls)).toEqual(["box", "box"]);
-    const legacy = await pumlToIr('@startuml\nif "legacy" then\n  -->[true] "act"\nendif\n@enduml\n');
+    const legacy = await pumlToIr(
+      '@startuml\nif "legacy" then\n  -->[true] "act"\nendif\n@enduml\n',
+    );
     expect(legacy.notice).toMatch(/^Legacy-syntax activity diagram/);
   });
 });
@@ -135,9 +181,18 @@ describe("activity drawing", () => {
 
 describe("swimlane layout", () => {
   const boxes = (svg: string) => {
-    const out: { id: string; cls: string; x: number; y: number; w: number }[] = [];
-    const re = /<g id="[^"]*" data-id="([^"]*)" class="([^"]*)"[^>]*>(?:<title>[^<]*<\/title>)?<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)"/g;
-    for (const m of svg.matchAll(re)) out.push({ id: m[1], cls: m[2], x: Number(m[3]), y: Number(m[4]), w: Number(m[5]) });
+    const out: { id: string; cls: string; x: number; y: number; w: number }[] =
+      [];
+    const re =
+      /<g id="[^"]*" data-id="([^"]*)" class="([^"]*)"[^>]*>(?:<title>[^<]*<\/title>)?<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)"/g;
+    for (const m of svg.matchAll(re))
+      out.push({
+        id: m[1],
+        cls: m[2],
+        x: Number(m[3]),
+        y: Number(m[4]),
+        w: Number(m[5]),
+      });
     return out;
   };
 
@@ -147,10 +202,14 @@ describe("swimlane layout", () => {
     );
     const svg = await renderSvg(ir);
     const all = boxes(svg);
-    const lanes = all.filter((b) => b.cls.includes("pr-classifier-swimlane")).sort((a, b) => a.x - b.x);
+    const lanes = all
+      .filter((b) => b.cls.includes("pr-classifier-swimlane"))
+      .sort((a, b) => a.x - b.x);
     expect(lanes.map((l) => l.id)).toEqual(["lane-1", "lane-2"]);
     expect(lanes[0].x + lanes[0].w).toBeLessThanOrEqual(lanes[1].x);
-    const laneOf = new Map(ir.nodes.filter((n) => n.parent).map((n) => [n.id, n.parent!]));
+    const laneOf = new Map(
+      ir.nodes.filter((n) => n.parent).map((n) => [n.id, n.parent!]),
+    );
     for (const b of all.filter((b) => b.cls === "pr-action")) {
       const lane = lanes.find((l) => l.id === laneOf.get(b.id))!;
       expect(b.x).toBeGreaterThanOrEqual(lane.x);
@@ -168,7 +227,9 @@ describe("activity loops (PUML-128)", () => {
   const top = async (src: string) => tops(await renderSvg(await pumlToIr(src)));
 
   it("draws a while right-way up, start then decision then body", async () => {
-    const y = await top("@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile (no)\n:done;\nstop\n@enduml\n");
+    const y = await top(
+      "@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile (no)\n:done;\nstop\n@enduml\n",
+    );
     expect(y.get("start-1")!).toBeLessThan(y.get("decision-1")!);
     expect(y.get("decision-1")!).toBeLessThan(y.get("action-1")!);
   });
@@ -183,33 +244,54 @@ describe("activity loops (PUML-128)", () => {
   });
 
   it("labels a loop's way back with its 'is' label once, and its exit only with 'not'", async () => {
-    const labelled = (ir: RenderIr, label: string) => ir.edges.filter((e) => e.label === label).length;
-    const repeat = await pumlToIr("@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes)\n:next;\nstop\n@enduml\n");
+    const labelled = (ir: RenderIr, label: string) =>
+      ir.edges.filter((e) => e.label === label).length;
+    const repeat = await pumlToIr(
+      "@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes)\n:next;\nstop\n@enduml\n",
+    );
     expect(labelled(repeat, "yes")).toBe(1);
     expect(flows(repeat)).toContain("decision-1>action-2");
-    const both = await pumlToIr("@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes) not (no)\n:next;\nstop\n@enduml\n");
+    const both = await pumlToIr(
+      "@startuml\nstart\nrepeat\n  :body;\nrepeat while (changed?) is (yes) not (no)\n:next;\nstop\n@enduml\n",
+    );
     expect(labelled(both, "yes")).toBe(1);
     expect(flows(both)).toContain("decision-1>action-2:no");
-    const loop = await pumlToIr("@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile\n:next;\nstop\n@enduml\n");
+    const loop = await pumlToIr(
+      "@startuml\nstart\nwhile (more?) is (yes)\n  :step;\nendwhile\n:next;\nstop\n@enduml\n",
+    );
     expect(labelled(loop, "yes")).toBe(1);
     expect(flows(loop)).toContain("decision-1>action-2");
   });
 });
 
 describe("activity merges (PUML-129)", () => {
-  const into = (ir: RenderIr, id: string) => ir.edges.filter((e) => e.kind === "flow" && e.to === id).map((e) => e.from);
-  const byLabel = (ir: RenderIr, label: string) => ir.nodes.find((n) => n.label === label)!.id;
+  const into = (ir: RenderIr, id: string) =>
+    ir.edges.filter((e) => e.kind === "flow" && e.to === id).map((e) => e.from);
+  const byLabel = (ir: RenderIr, label: string) =>
+    ir.nodes.find((n) => n.label === label)!.id;
 
   it("rejoins the branches of an if, a switch and an end merge at one merge diamond each", async () => {
     const ir = await pumlToIr(
       "@startuml\nstart\nif (a?) then (yes)\n  :b;\nelse (no)\n  :c;\nendif\n:d;\nswitch (e?)\ncase (1)\n  :f;\ncase (2)\n  :g;\nendswitch\n:h;\nfork\n  :i;\nfork again\n  :j;\nend merge\n:k;\nstop\n@enduml\n",
     );
     const merges = ir.nodes.filter((n) => n.classifier === "merge");
-    expect(merges.map((n) => [n.kind, n.label])).toEqual([["decision", ""], ["decision", ""], ["decision", ""]]);
-    for (const [after, branches] of [["d", ["b", "c"]], ["h", ["f", "g"]], ["k", ["i", "j"]]] as const) {
+    expect(merges.map((n) => [n.kind, n.label])).toEqual([
+      ["decision", ""],
+      ["decision", ""],
+      ["decision", ""],
+    ]);
+    for (const [after, branches] of [
+      ["d", ["b", "c"]],
+      ["h", ["f", "g"]],
+      ["k", ["i", "j"]],
+    ] as const) {
       const [merge] = into(ir, byLabel(ir, after));
-      expect(ir.nodes.find((n) => n.id === merge)!.classifier, after).toBe("merge");
-      expect(into(ir, merge).sort(), after).toEqual(branches.map((b) => byLabel(ir, b)).sort());
+      expect(ir.nodes.find((n) => n.id === merge)!.classifier, after).toBe(
+        "merge",
+      );
+      expect(into(ir, merge).sort(), after).toEqual(
+        branches.map((b) => byLabel(ir, b)).sort(),
+      );
     }
   });
 
@@ -218,7 +300,9 @@ describe("activity merges (PUML-129)", () => {
       "@startuml\nstart\nfork\n  :a;\nfork again\n  :b;\nend fork\nrepeat\n  :body;\nrepeat while (again?) is (yes)\nstop\n@enduml\n",
     );
     const entry = ir.nodes.find((n) => n.classifier === "merge")!;
-    expect(into(ir, entry.id).sort()).toEqual([byLabel(ir, "again?"), "join-1"].sort());
+    expect(into(ir, entry.id).sort()).toEqual(
+      [byLabel(ir, "again?"), "join-1"].sort(),
+    );
     expect(into(ir, "join-1")).not.toContain(byLabel(ir, "again?"));
     expect(into(ir, byLabel(ir, "body"))).toEqual([entry.id]);
   });
@@ -229,32 +313,45 @@ describe("activity merges (PUML-129)", () => {
     );
     const [merge] = into(ir, byLabel(ir, "close"));
     expect(ir.nodes.find((n) => n.id === merge)!.classifier).toBe("merge");
-    expect(into(ir, merge).sort()).toEqual([byLabel(ir, "eof?"), byLabel(ir, "more?")].sort());
+    expect(into(ir, merge).sort()).toEqual(
+      [byLabel(ir, "eof?"), byLabel(ir, "more?")].sort(),
+    );
   });
 });
 
 describe("activity flow back to the axis (PUML-135)", () => {
   const centres = (svg: string) => {
     const out = new Map<string, number>();
-    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-action"><rect x="(-?[\d.]+)" y="-?[\d.]+" width="([\d.]+)"/g)) out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
-    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-decision[^"]*"><path d="M(-?[\d.]+),/g)) out.set(m[1], Number(m[2]));
+    for (const m of svg.matchAll(
+      /data-id="([^"]*)" class="pr-action"><rect x="(-?[\d.]+)" y="-?[\d.]+" width="([\d.]+)"/g,
+    ))
+      out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
+    for (const m of svg.matchAll(
+      /data-id="([^"]*)" class="pr-decision[^"]*"><path d="M(-?[\d.]+),/g,
+    ))
+      out.set(m[1], Number(m[2]));
     return out;
   };
-  const SRC = "@startuml\nstart\n:read;\nif (has item?) then (yes)\n  :load the work item;\nelse (no)\n  :fail;\n  stop\nendif\n:go on;\nstop\n@enduml\n";
+  const SRC =
+    "@startuml\nstart\n:read;\nif (has item?) then (yes)\n  :load the work item;\nelse (no)\n  :fail;\n  stop\nendif\n:go on;\nstop\n@enduml\n";
 
   it("draws the flow after an if whose other branch stops back under the decision", async () => {
     const ir = await pumlToIr(SRC);
     const x = centres(await renderSvg(ir));
     const id = (label: string) => ir.nodes.find((n) => n.label === label)!.id;
     const decision = x.get(id("has item?"))!;
-    expect(Math.abs(x.get(id("go on"))! - decision)).toBeLessThan(Math.abs(x.get(id("load the work item"))! - decision));
+    expect(Math.abs(x.get(id("go on"))! - decision)).toBeLessThan(
+      Math.abs(x.get(id("load the work item"))! - decision),
+    );
   });
 
   it("never draws the hint, the flow edges are all the edges drawn", async () => {
     const ir = await pumlToIr(SRC);
     expect(ir.nodes.filter((n) => n.under)).toHaveLength(1);
     const svg = await renderSvg(ir);
-    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(ir.edges.filter((e) => e.kind === "flow").length);
+    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(
+      ir.edges.filter((e) => e.kind === "flow").length,
+    );
   });
 
   it("accepts the hint in a document given as render-IR, and ignores one that names another container", async () => {
@@ -262,7 +359,12 @@ describe("activity flow back to the axis (PUML-135)", () => {
       ir: 1,
       nodes: [
         { id: "a", kind: "action", label: "a" },
-        { id: "lane", kind: "container", label: "lane", classifier: "partition" },
+        {
+          id: "lane",
+          kind: "container",
+          label: "lane",
+          classifier: "partition",
+        },
         { id: "b", kind: "action", label: "b", parent: "lane", under: "a" },
       ],
       edges: [{ from: "a", to: "b", kind: "flow" }],
@@ -274,11 +376,26 @@ describe("activity flow back to the axis (PUML-135)", () => {
 });
 
 describe("activity elseif row (PUML-131)", () => {
-  const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "02-if-elseif-else.puml"), "utf8");
+  const SRC = readFileSync(
+    join(
+      import.meta.dirname,
+      "..",
+      "corpus",
+      "activity",
+      "02-if-elseif-else.puml",
+    ),
+    "utf8",
+  );
   const middles = (svg: string) => {
     const out = new Map<string, number>();
-    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-action"><rect x="-?[\d.]+" y="(-?[\d.]+)" width="[\d.]+" height="([\d.]+)"/g)) out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
-    for (const m of svg.matchAll(/data-id="([^"]*)" class="pr-decision[^"]*"><path d="M-?[\d.]+,(-?[\d.]+)/g)) out.set(m[1], Number(m[2]));
+    for (const m of svg.matchAll(
+      /data-id="([^"]*)" class="pr-action"><rect x="-?[\d.]+" y="(-?[\d.]+)" width="[\d.]+" height="([\d.]+)"/g,
+    ))
+      out.set(m[1], Number(m[2]) + Number(m[3]) / 2);
+    for (const m of svg.matchAll(
+      /data-id="([^"]*)" class="pr-decision[^"]*"><path d="M-?[\d.]+,(-?[\d.]+)/g,
+    ))
+      out.set(m[1], Number(m[2]));
     return out;
   };
 
@@ -286,20 +403,33 @@ describe("activity elseif row (PUML-131)", () => {
     const ir = await pumlToIr(SRC);
     const y = middles(await renderSvg(ir));
     const rowOf = (ids: string[]) => new Set(ids.map((id) => y.get(id)));
-    const chain = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge").map((n) => n.id);
+    const chain = ir.nodes
+      .filter((n) => n.kind === "decision" && n.classifier !== "merge")
+      .map((n) => n.id);
     expect(chain).toHaveLength(3);
     expect(rowOf(chain).size).toBe(1);
-    const actions = ["Parar", "Frenar", "Seguir", "Esperar"].map((l) => ir.nodes.find((n) => n.label === l)!.id);
+    const actions = ["Parar", "Frenar", "Seguir", "Esperar"].map(
+      (l) => ir.nodes.find((n) => n.label === l)!.id,
+    );
     expect(rowOf(actions).size).toBe(1);
   });
 
   it("draws the edge from one elseif decision to the next straight across, left to right", async () => {
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
-    const [a, b] = ir.nodes.filter((n) => n.beside).map((n) => [n.beside!, n.id]);
+    const [a, b] = ir.nodes
+      .filter((n) => n.beside)
+      .map((n) => [n.beside!, n.id]);
     for (const [from, to] of [a, b]) {
-      const d = svg.match(new RegExp(`data-from="${from}" data-to="${to}"><path class="pr-edge-hit" d="([^"]*)"`))![1];
-      const pts = [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      const d = svg.match(
+        new RegExp(
+          `data-from="${from}" data-to="${to}"><path class="pr-edge-hit" d="([^"]*)"`,
+        ),
+      )![1];
+      const pts = [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [
+        Number(m[1]),
+        Number(m[2]),
+      ]);
       expect(new Set(pts.map((p) => p[1])).size).toBe(1);
       expect(pts.at(-1)![0]).toBeGreaterThan(pts[0][0]);
     }
@@ -311,7 +441,12 @@ describe("activity elseif row (PUML-131)", () => {
       nodes: [
         { id: "a", kind: "decision", label: "a?" },
         { id: "b", kind: "decision", label: "b?", beside: "a" },
-        { id: "lane", kind: "container", label: "lane", classifier: "partition" },
+        {
+          id: "lane",
+          kind: "container",
+          label: "lane",
+          classifier: "partition",
+        },
         { id: "c", kind: "decision", label: "c?", parent: "lane" },
         { id: "d", kind: "decision", label: "d?", parent: "lane", beside: "c" },
       ],
@@ -322,21 +457,31 @@ describe("activity elseif row (PUML-131)", () => {
       ],
     };
     const svg = await renderSvg(validateIr(doc));
-    for (const id of ["a", "b", "c", "d"]) expect(svg).toContain(`data-id="${id}"`);
+    for (const id of ["a", "b", "c", "d"])
+      expect(svg).toContain(`data-id="${id}"`);
     expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)]).toHaveLength(3);
   });
 });
 
 describe("activity notes (PUML-132)", () => {
-  const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "16-notes.puml"), "utf8");
+  const SRC = readFileSync(
+    join(import.meta.dirname, "..", "corpus", "activity", "16-notes.puml"),
+    "utf8",
+  );
 
   it("draws a note on the side its node names, in that node's row", async () => {
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
     const at = (label: string) => {
       const id = ir.nodes.find((n) => n.label === label)!.id;
-      const m = svg.match(new RegExp(`data-id="${id}"[^>]*>[\\s\\S]*?<(?:rect|path)[^>]*?(?:x="(-?[\\d.]+)" y="(-?[\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"|d="M(-?[\\d.]+),(-?[\\d.]+))`))!;
-      return m[1] !== undefined ? { x: Number(m[1]), mid: Number(m[2]) + Number(m[4]) / 2 } : { x: Number(m[5]), mid: Number(m[6]) };
+      const m = svg.match(
+        new RegExp(
+          `data-id="${id}"[^>]*>[\\s\\S]*?<(?:rect|path)[^>]*?(?:x="(-?[\\d.]+)" y="(-?[\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"|d="M(-?[\\d.]+),(-?[\\d.]+))`,
+        ),
+      )!;
+      return m[1] !== undefined
+        ? { x: Number(m[1]), mid: Number(m[2]) + Number(m[4]) / 2 }
+        : { x: Number(m[5]), mid: Number(m[6]) };
     };
     const leer = at("Leer");
     const right = at("una nota corta");
@@ -346,14 +491,19 @@ describe("activity notes (PUML-132)", () => {
     expect(left.x).toBeLessThan(procesar.x);
     expect(at("flotante").x).toBeGreaterThan(procesar.x);
     // in the node's row: the note's middle is nearer its node's than the next node's
-    expect(Math.abs(right.mid - leer.mid)).toBeLessThan(Math.abs(right.mid - procesar.mid));
-    expect(Math.abs(left.mid - procesar.mid)).toBeLessThan(Math.abs(left.mid - leer.mid));
+    expect(Math.abs(right.mid - leer.mid)).toBeLessThan(
+      Math.abs(right.mid - procesar.mid),
+    );
+    expect(Math.abs(left.mid - procesar.mid)).toBeLessThan(
+      Math.abs(left.mid - leer.mid),
+    );
   });
 
   it("draws every line of a note and a floating note without a connector", async () => {
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
-    for (const line of ["una nota", "de varias líneas", "flotante"]) expect(svg).toContain(`>${line}<`);
+    for (const line of ["una nota", "de varias líneas", "flotante"])
+      expect(svg).toContain(`>${line}<`);
     const floating = ir.nodes.find((n) => n.label === "flotante")!.id;
     expect(svg).not.toContain(`data-from="${floating}"`);
     expect(svg).not.toContain(`data-to="${floating}"`);
@@ -374,14 +524,26 @@ describe("activity notes (PUML-132)", () => {
 });
 
 describe("branches that rejoin at a merge (PUML-140)", () => {
-  const CORPUS = "@startuml\nstart\nif (¿Rojo?) then (sí)\n  :Parar;\nelseif (¿Ámbar?) then (sí)\n  :Frenar;\nelseif (¿Verde?) then (sí)\n  :Seguir;\nelse (no)\n  :Esperar;\nendif\n:Fin del cruce;\nstop\n@enduml\n";
+  const CORPUS =
+    "@startuml\nstart\nif (¿Rojo?) then (sí)\n  :Parar;\nelseif (¿Ámbar?) then (sí)\n  :Frenar;\nelseif (¿Verde?) then (sí)\n  :Seguir;\nelse (no)\n  :Esperar;\nendif\n:Fin del cruce;\nstop\n@enduml\n";
   it("meet on one bar above the merge diamond, and one arrowhead enters it", async () => {
     const svg = await renderSvg(await pumlToIr(CORPUS));
-    const into = [...svg.matchAll(/<g class="pr-edge-group" data-from="([^"]*)" data-to="merge-1"[^>]*>(?:<title>[^<]*<\/title>)?<path class="pr-edge-hit" d="([^"]*)"\/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?\/>/g)];
+    const into = [
+      ...svg.matchAll(
+        /<g class="pr-edge-group" data-from="([^"]*)" data-to="merge-1"[^>]*>(?:<title>[^<]*<\/title>)?<path class="pr-edge-hit" d="([^"]*)"\/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?\/>/g,
+      ),
+    ];
     expect(into).toHaveLength(4);
     expect(into.filter((m) => m[3])).toHaveLength(1);
     // every branch reaches the same height, the bar, before the merge
-    const bars = new Set(into.map((m) => [...m[2].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) => Number(p[2]))[0]));
+    const bars = new Set(
+      into.map(
+        (m) =>
+          [...m[2].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) =>
+            Number(p[2]),
+          )[0],
+      ),
+    );
     expect(bars.size).toBe(1);
     expect(tops(svg).get("merge-1")! - [...bars][0]).toBeGreaterThan(0);
   });
@@ -389,16 +551,34 @@ describe("branches that rejoin at a merge (PUML-140)", () => {
 
 describe("a break's branch that cannot drop straight to the merge (PUML-143)", () => {
   it("joins the others on the level its own route already runs, and one arrowhead enters the merge", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "08-repeat-break.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "08-repeat-break.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
     const last = ir.nodes.filter((n) => n.classifier === "merge").at(-1)!.id;
-    const into = [...svg.matchAll(new RegExp(`data-to="${last}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?/>`, "g"))];
+    const into = [
+      ...svg.matchAll(
+        new RegExp(
+          `data-to="${last}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?/>`,
+          "g",
+        ),
+      ),
+    ];
     expect(into).toHaveLength(2);
     expect(into.filter((m) => m[2])).toHaveLength(1);
     // both reach the same level before the merge
     const levels = into.map((m) => {
-      const ys = [...m[1].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) => Number(p[2]));
+      const ys = [...m[1].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) =>
+        Number(p[2]),
+      );
       return m[2] ? ys[ys.length - 2] : ys[ys.length - 1];
     });
     expect(new Set(levels).size).toBe(1);
@@ -407,16 +587,31 @@ describe("a break's branch that cannot drop straight to the merge (PUML-143)", (
 
 describe("a loop's way back (PUML-141)", () => {
   const edgePath = (svg: string, from: string, to: string) =>
-    new RegExp(`data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`).exec(svg)?.[1] ?? "";
-  const pts = (d: string) => [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+    new RegExp(
+      `data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`,
+    ).exec(svg)?.[1] ?? "";
+  const pts = (d: string) =>
+    [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+    }));
   const box = (svg: string, id: string) => {
-    const m = new RegExp(`data-id="${id}"[^>]*>(?:<title>[^<]*</title>)?<path [^>]*d="([^"]*)"`).exec(svg)!;
+    const m = new RegExp(
+      `data-id="${id}"[^>]*>(?:<title>[^<]*</title>)?<path [^>]*d="([^"]*)"`,
+    ).exec(svg)!;
     const p = pts(m[1].replace(/(^|\s)(-?[\d.]+),/g, "$1L$2,"));
-    return { x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) };
+    return {
+      x0: Math.min(...p.map((q) => q.x)),
+      x1: Math.max(...p.map((q) => q.x)),
+      y0: Math.min(...p.map((q) => q.y)),
+      y1: Math.max(...p.map((q) => q.y)),
+    };
   };
 
   it("leaves a while's body from below and enters its decision from the side, not where the loop leaves", async () => {
-    const ir = await pumlToIr("@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n");
+    const ir = await pumlToIr(
+      "@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n",
+    );
     const svg = await renderSvg(ir);
     const back = pts(edgePath(svg, "action-1", "decision-1"));
     const d = box(svg, "decision-1");
@@ -427,52 +622,118 @@ describe("a loop's way back (PUML-141)", () => {
   });
 
   it("enters its loop's node from the side and crosses no other edge, in every loop of the corpus", async () => {
-    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested", "21-loop-in-partition"]) {
-      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    for (const name of [
+      "00-owner-a",
+      "06-repeat",
+      "07-repeat-backward",
+      "08-repeat-break",
+      "09-while",
+      "10-while-nested-if",
+      "19-nested",
+      "21-loop-in-partition",
+    ]) {
+      const SRC = readFileSync(
+        join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+        "utf8",
+      );
       const ir = await pumlToIr(SRC);
       const svg = await renderSvg(ir);
       const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
-      const all = ir.edges.filter((e) => e.kind === "flow").map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
-      const backs = all.filter(({ e }) => order.get(e.to)! < order.get(e.from)!);
+      const all = ir.edges
+        .filter((e) => e.kind === "flow")
+        .map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
+      const backs = all.filter(
+        ({ e }) => order.get(e.to)! < order.get(e.from)!,
+      );
       expect(backs.length, name).toBeGreaterThan(0);
       for (const back of backs) {
         const [a, b] = back.p.slice(-2);
-        expect(a.y, `${name}: ${back.e.from}>${back.e.to} in from the side`).toBe(b.y);
+        expect(
+          a.y,
+          `${name}: ${back.e.from}>${back.e.to} in from the side`,
+        ).toBe(b.y);
         for (const other of all)
-          if (other !== back) expect(routesCross(back.p, other.p), `${name}: ${back.e.from}>${back.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
+          if (other !== back)
+            expect(
+              routesCross(back.p, other.p),
+              `${name}: ${back.e.from}>${back.e.to} x ${other.e.from}>${other.e.to}`,
+            ).toBe(false);
       }
     }
   });
 
   it("lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus", async () => {
-    const left = new Set(["08-repeat-break", "09-while", "10-while-nested-if", "00-owner-a", "21-loop-in-partition"]);
-    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested", "21-loop-in-partition"]) {
-      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const left = new Set([
+      "08-repeat-break",
+      "09-while",
+      "10-while-nested-if",
+      "00-owner-a",
+      "21-loop-in-partition",
+    ]);
+    for (const name of [
+      "00-owner-a",
+      "06-repeat",
+      "07-repeat-backward",
+      "08-repeat-break",
+      "09-while",
+      "10-while-nested-if",
+      "19-nested",
+      "21-loop-in-partition",
+    ]) {
+      const SRC = readFileSync(
+        join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+        "utf8",
+      );
       const ir = await pumlToIr(SRC);
       const svg = await renderSvg(ir);
-      const all = ir.edges.map((e, i) => ({ i, e, p: pts(edgePath(svg, e.from, e.to)) })).filter(({ e }) => e.kind === "flow");
+      const all = ir.edges
+        .map((e, i) => ({ i, e, p: pts(edgePath(svg, e.from, e.to)) }))
+        .filter(({ e }) => e.kind === "flow");
       const exits = loopExits(ir).flatMap((l) => l.exits);
       for (const i of exits) {
         const exit = all.find((a) => a.i === i)!;
-        if (left.has(name)) expect(exit.p[1].x, `${name}: ${exit.e.from}>${exit.e.to} leaves to the left`).toBeLessThan(exit.p[0].x);
+        if (left.has(name))
+          expect(
+            exit.p[1].x,
+            `${name}: ${exit.e.from}>${exit.e.to} leaves to the left`,
+          ).toBeLessThan(exit.p[0].x);
         for (const other of all)
-          if (other !== exit) expect(routesCross(exit.p, other.p), `${name}: ${exit.e.from}>${exit.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
+          if (other !== exit)
+            expect(
+              routesCross(exit.p, other.p),
+              `${name}: ${exit.e.from}>${exit.e.to} x ${other.e.from}>${other.e.to}`,
+            ).toBe(false);
       }
     }
   });
 
   it("puts what follows a while below its loop, not beside its body", async () => {
-    const ir = await pumlToIr("@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n");
+    const ir = await pumlToIr(
+      "@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n",
+    );
     const svg = await renderSvg(ir);
-    expect(tops(svg).get("action-2")!).toBeGreaterThan(tops(svg).get("action-1")! + 34);
+    expect(tops(svg).get("action-2")!).toBeGreaterThan(
+      tops(svg).get("action-1")! + 34,
+    );
   });
 
   it("never leaves the merge of an if inside a while from its top corner, where the branches enter", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "10-while-nested-if.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "10-while-nested-if.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
     const merge = ir.nodes.find((n) => n.classifier === "merge")!.id;
-    const loop = ir.nodes.find((n) => n.kind === "decision" && n.label.includes("tareas"))!.id;
+    const loop = ir.nodes.find(
+      (n) => n.kind === "decision" && n.label.includes("tareas"),
+    )!.id;
     const back = pts(edgePath(svg, merge, loop));
     const m = box(svg, merge);
     expect(back[0].y).toBe(Math.round((m.y0 + m.y1) / 2));
@@ -481,34 +742,71 @@ describe("a loop's way back (PUML-141)", () => {
 });
 
 describe("activity split, arrow colour and branch labels (PUML-133)", () => {
-  const corpus = (name: string) => readFileSync(join(import.meta.dirname, "..", "corpus", "activity", name), "utf8");
+  const corpus = (name: string) =>
+    readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", name),
+      "utf8",
+    );
 
   it("draws a split as two thin lines in the edge colour, the branches leaving one and meeting at the other", async () => {
     const ir = await pumlToIr(corpus("13-split.puml"));
     const svg = await renderSvg(ir);
-    const lines = [...svg.matchAll(/class="pr-bar pr-classifier-split"><rect x="[\d.-]+" y="[\d.-]+" width="[\d.]+" height="([\d.]+)"/g)];
+    const lines = [
+      ...svg.matchAll(
+        /class="pr-bar pr-classifier-split"><rect x="[\d.-]+" y="[\d.-]+" width="[\d.]+" height="([\d.]+)"/g,
+      ),
+    ];
     expect(lines.map((m) => Number(m[1]))).toEqual([2, 2]);
-    expect(flows(ir)).toEqual(expect.arrayContaining(["split-1>action-1", "split-1>action-2", "action-1>split-2", "action-2>split-2"]));
+    expect(flows(ir)).toEqual(
+      expect.arrayContaining([
+        "split-1>action-1",
+        "split-1>action-2",
+        "action-1>split-2",
+        "action-2>split-2",
+      ]),
+    );
   });
 
   it("draws an arrow and its arrowhead in the colour the arrow names, the others in the theme's", async () => {
     const ir = await pumlToIr(corpus("20-arrow-labels.puml"));
     const svg = await renderSvg(ir);
-    const red = [...svg.matchAll(/<path class="pr-edge pr-edge-flow" d="[^"]*" marker-end="url\(#[^)]*-c-red\)" style="stroke:red"\/>/g)];
+    const red = [
+      ...svg.matchAll(
+        /<path class="pr-edge pr-edge-flow" d="[^"]*" marker-end="url\(#[^)]*-c-red\)" style="stroke:red"\/>/g,
+      ),
+    ];
     expect(red).toHaveLength(1);
-    expect(svg).toMatch(/<marker id="[^"]*-c-red"[^>]*>[^<]*<path[^>]*style="stroke:red;/);
-    expect([...svg.matchAll(/class="pr-edge pr-edge-flow"/g)].length).toBeGreaterThan(1);
+    expect(svg).toMatch(
+      /<marker id="[^"]*-c-red"[^>]*>[^<]*<path[^>]*style="stroke:red;/,
+    );
+    expect(
+      [...svg.matchAll(/class="pr-edge pr-edge-flow"/g)].length,
+    ).toBeGreaterThan(1);
   });
 
   it("puts a branch's label where it leaves its decision, nearer the diamond than the node it leads to", async () => {
     const ir = await pumlToIr(corpus("01-if-else.puml"));
     const svg = await renderSvg(ir);
-    const decision = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+    const decision = ir.nodes.find(
+      (n) => n.kind === "decision" && n.classifier !== "merge",
+    )!;
     // the diamond's lowest point, where its branches leave it
-    const d = svg.match(new RegExp(`data-id="${decision.id}" class="pr-decision[^"]*"><path d="([^"]*)"`))![1];
-    const dy = Math.max(...[...d.matchAll(/-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])));
+    const d = svg.match(
+      new RegExp(
+        `data-id="${decision.id}" class="pr-decision[^"]*"><path d="([^"]*)"`,
+      ),
+    )![1];
+    const dy = Math.max(
+      ...[...d.matchAll(/-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1])),
+    );
     for (const edge of ir.edges.filter((e) => e.from === decision.id)) {
-      const ly = Number(svg.match(new RegExp(`<text class="pr-edge-label" x="-?[\\d.]+" y="(-?[\\d.]+)">${edge.label}<`))![1]);
+      const ly = Number(
+        svg.match(
+          new RegExp(
+            `<text class="pr-edge-label" x="-?[\\d.]+" y="(-?[\\d.]+)">${edge.label}<`,
+          ),
+        )![1],
+      );
       const ty = tops(svg).get(edge.to)!;
       expect(Math.abs(ly - dy), edge.label).toBeLessThan(Math.abs(ty - ly));
     }
@@ -517,11 +815,28 @@ describe("activity split, arrow colour and branch labels (PUML-133)", () => {
 
 describe("follow-ups of !76 and !79 (PUML-142)", () => {
   it("puts a straight arrow's label on its right, just beside the line", async () => {
-    const ir = await pumlToIr(readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "20-arrow-labels.puml"), "utf8"));
+    const ir = await pumlToIr(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          "..",
+          "corpus",
+          "activity",
+          "20-arrow-labels.puml",
+        ),
+        "utf8",
+      ),
+    );
     const svg = await renderSvg(ir);
     for (const edge of ir.edges.filter((e) => e.label)) {
-      const line = new RegExp(`data-from="${edge.from}" data-to="${edge.to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="M(-?[\\d.]+),`).exec(svg)!;
-      const lx = Number(new RegExp(`<text class="pr-edge-label" x="(-?[\\d.]+)" y="-?[\\d.]+">${edge.label}<`).exec(svg)![1]);
+      const line = new RegExp(
+        `data-from="${edge.from}" data-to="${edge.to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="M(-?[\\d.]+),`,
+      ).exec(svg)!;
+      const lx = Number(
+        new RegExp(
+          `<text class="pr-edge-label" x="(-?[\\d.]+)" y="-?[\\d.]+">${edge.label}<`,
+        ).exec(svg)![1],
+      );
       expect(lx - Number(line[1]), edge.label).toBeGreaterThan(0);
       expect(lx - Number(line[1]), edge.label).toBeLessThan(20);
     }
@@ -530,26 +845,65 @@ describe("follow-ups of !76 and !79 (PUML-142)", () => {
 
 describe("a loop inside a partition (PUML-138)", () => {
   it("is laid out top down, as at the top level", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "21-loop-in-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "21-loop-in-partition.puml",
+      ),
+      "utf8",
+    );
     const { placed } = await layout(await pumlToIr(SRC));
-    const top = (label: string) => placed.find((p) => p.node.label === label)!.y;
-    const down = ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?", "Publicar"].map(top);
-    for (let i = 1; i < down.length; i++) expect(down[i], `step ${i}`).toBeGreaterThan(down[i - 1]);
+    const top = (label: string) =>
+      placed.find((p) => p.node.label === label)!.y;
+    const down = [
+      "Leer",
+      "¿Quedan comentarios?",
+      "Responder",
+      "Probar",
+      "¿Falla?",
+      "Publicar",
+    ].map(top);
+    for (let i = 1; i < down.length; i++)
+      expect(down[i], `step ${i}`).toBeGreaterThan(down[i - 1]);
   });
 });
 
 describe("a partition laid out as a drawing of its own (PUML-139)", () => {
   const edgePath = (svg: string, from: string, to: string) =>
-    new RegExp(`data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`).exec(svg)?.[1] ?? "";
-  const pts = (d: string) => [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+    new RegExp(
+      `data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`,
+    ).exec(svg)?.[1] ?? "";
+  const pts = (d: string) =>
+    [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+    }));
   it("draws an elseif chain inside a partition on one row, left to right, crossing no other edge", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "22-elseif-in-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "22-elseif-in-partition.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
-    const chain = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge").map((n) => n.id);
+    const chain = ir.nodes
+      .filter((n) => n.kind === "decision" && n.classifier !== "merge")
+      .map((n) => n.id);
     expect(chain).toHaveLength(3);
     const box = (id: string) => {
-      const m = svg.match(new RegExp(`data-id="${id}" class="pr-decision[^"]*"><path d="M(-?[\\d.]+),(-?[\\d.]+)`));
+      const m = svg.match(
+        new RegExp(
+          `data-id="${id}" class="pr-decision[^"]*"><path d="M(-?[\\d.]+),(-?[\\d.]+)`,
+        ),
+      );
       expect(m, id).not.toBeNull();
       return { x: Number(m![1]), y: Number(m![2]) };
     };
@@ -557,15 +911,29 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
     expect(new Set(row.map((p) => p.y)).size).toBe(1);
     expect(row[0].x).toBeLessThan(row[1].x);
     expect(row[1].x).toBeLessThan(row[2].x);
-    const all = ir.edges.filter((e) => e.kind === "flow").map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
+    const all = ir.edges
+      .filter((e) => e.kind === "flow")
+      .map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
     for (const a of all)
       for (const b of all)
         if (a !== b && a.e.from !== b.e.from && a.e.to !== b.e.to)
-          expect(routesCross(a.p, b.p), `${a.e.from}>${a.e.to} x ${b.e.from}>${b.e.to}`).toBe(false);
+          expect(
+            routesCross(a.p, b.p),
+            `${a.e.from}>${a.e.to} x ${b.e.from}>${b.e.to}`,
+          ).toBe(false);
   });
 
   it("takes a break out of the middle of a partition by its side, through no node and across no other edge (PUML-147)", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "23-break-in-partition.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed } = await flowLayout(ir);
     const svg = await renderSvg(ir);
@@ -574,26 +942,52 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
     const brk = ir.edges.find((e) => e.from === roto.id && !inside.has(e.to))!;
     const p = pts(edgePath(svg, brk.from, brk.to));
     const d = placed.find((q) => q.node.id === roto.id)!;
-    expect(p[0].y, "leaves from the diamond's side").toBe(Math.round(d.y + d.h / 2));
+    expect(p[0].y, "leaves from the diamond's side").toBe(
+      Math.round(d.y + d.h / 2),
+    );
     expect(p[1].x).toBeLessThan(p[0].x);
-    const leaves = placed.filter((q) => q.node.kind !== "container" && q.node.id !== brk.from && q.node.id !== brk.to);
-    for (let i = 1; i < p.length; i++) expect(segmentCrosses(leaves, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y, []), `segment ${i}`).toBe(false);
+    const leaves = placed.filter(
+      (q) =>
+        q.node.kind !== "container" &&
+        q.node.id !== brk.from &&
+        q.node.id !== brk.to,
+    );
+    for (let i = 1; i < p.length; i++)
+      expect(
+        segmentCrosses(leaves, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y, []),
+        `segment ${i}`,
+      ).toBe(false);
     // another way into the same merge meets the break on the merge's bar (PUML-140), which both run along: compare
     // the two only up to where each reaches the bar (since PUML-153 the while's 'no' comes down the left too)
     const bar = p[p.length - 1].y;
-    const toBar = (r: { x: number; y: number }[]) => r.slice(0, r.findIndex((q) => q.y === bar) + 1);
+    const toBar = (r: { x: number; y: number }[]) =>
+      r.slice(0, r.findIndex((q) => q.y === bar) + 1);
     for (const e of ir.edges.filter((x) => x !== brk && x.kind === "flow")) {
       const o = pts(edgePath(svg, e.from, e.to));
-      expect(e.to === brk.to ? routesCross(toBar(p), toBar(o)) : routesCross(p, o), `${e.from}>${e.to}`).toBe(false);
+      expect(
+        e.to === brk.to ? routesCross(toBar(p), toBar(o)) : routesCross(p, o),
+        `${e.from}>${e.to}`,
+      ).toBe(false);
     }
   });
 
   it("joins an edge that crosses a partition's border to the node inside, straight down", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "14-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "14-partition.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const svg = await renderSvg(ir);
     const inside = new Set(ir.nodes.filter((n) => n.parent).map((n) => n.id));
-    const crossing = ir.edges.filter((e) => e.kind === "flow" && inside.has(e.from) !== inside.has(e.to));
+    const crossing = ir.edges.filter(
+      (e) => e.kind === "flow" && inside.has(e.from) !== inside.has(e.to),
+    );
     expect(crossing.length).toBeGreaterThan(0);
     for (const e of crossing) {
       const p = pts(edgePath(svg, e.from, e.to));
@@ -605,72 +999,182 @@ describe("a partition laid out as a drawing of its own (PUML-139)", () => {
 
 describe("an if's or a switch's branches (PUML-148)", () => {
   it("leave the diamond's left and right corners, a switch's middle one its bottom, crossing nothing", async () => {
-    for (const name of ["01-if-else", "04-if-stop-branch", "05-switch", "17-detach-kill"]) {
-      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    for (const name of [
+      "01-if-else",
+      "04-if-stop-branch",
+      "05-switch",
+      "17-detach-kill",
+    ]) {
+      const SRC = readFileSync(
+        join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+        "utf8",
+      );
       const ir = await pumlToIr(SRC);
       const { placed, routes } = await flowLayout(ir);
       const at = (id: string) => placed.find((q) => q.node.id === id)!;
-      const d = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+      const d = ir.nodes.find(
+        (n) => n.kind === "decision" && n.classifier !== "merge",
+      )!;
       const p = at(d.id);
       const branches = ir.edges.flatMap((e, i) => (e.from === d.id ? [i] : []));
       const starts = branches.map((i) => routes.get(i)!.points[0]);
-      expect(starts[0], `${name}: first branch from the left corner`).toEqual({ x: p.x, y: p.y + p.h / 2 });
-      expect(starts.at(-1), `${name}: last branch from the right corner`).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
-      for (const s of starts.slice(1, -1)) expect(s, `${name}: a middle branch from the bottom`).toEqual({ x: p.x + p.w / 2, y: p.y + p.h });
+      expect(starts[0], `${name}: first branch from the left corner`).toEqual({
+        x: p.x,
+        y: p.y + p.h / 2,
+      });
+      expect(
+        starts.at(-1),
+        `${name}: last branch from the right corner`,
+      ).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+      for (const s of starts.slice(1, -1))
+        expect(s, `${name}: a middle branch from the bottom`).toEqual({
+          x: p.x + p.w / 2,
+          y: p.y + p.h,
+        });
       const leaves = placed.filter((q) => q.node.kind !== "container");
       for (const i of branches) {
         const r = routes.get(i)!.points;
         const e = ir.edges[i];
         for (let k = 1; k < r.length; k++)
-          expect(segmentCrosses(leaves, r[k - 1].x, r[k - 1].y, r[k].x, r[k].y, [at(e.from), at(e.to)]), `${name}: ${e.from}>${e.to}`).toBe(false);
-        for (const [j, o] of routes) if (j !== i) expect(routesCross(r, o.points), `${name}: ${e.from}>${e.to} x ${j}`).toBe(false);
+          expect(
+            segmentCrosses(leaves, r[k - 1].x, r[k - 1].y, r[k].x, r[k].y, [
+              at(e.from),
+              at(e.to),
+            ]),
+            `${name}: ${e.from}>${e.to}`,
+          ).toBe(false);
+        for (const [j, o] of routes)
+          if (j !== i)
+            expect(
+              routesCross(r, o.points),
+              `${name}: ${e.from}>${e.to} x ${j}`,
+            ).toBe(false);
       }
-      const labels = branches.map((i) => routes.get(i)!.label).filter((l): l is NonNullable<typeof l> => !!l);
+      const labels = branches
+        .map((i) => routes.get(i)!.label)
+        .filter((l): l is NonNullable<typeof l> => !!l);
       for (const a of labels)
         for (const b of labels)
-          if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y <= b.y - b.h || b.y <= a.y - a.h, `${name}: labels apart`).toBe(true);
+          if (a !== b)
+            expect(
+              a.x + a.w <= b.x ||
+                b.x + b.w <= a.x ||
+                a.y <= b.y - b.h ||
+                b.y <= a.y - a.h,
+              `${name}: labels apart`,
+            ).toBe(true);
     }
   });
 });
 
 describe("an if with no else (PUML-148, w2:pC and code-f3 on !90)", () => {
   it("keeps the branch with actions below the decision and takes the empty one out of the right corner", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "03-if-no-else.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "03-if-no-else.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
-    const d = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+    const d = ir.nodes.find(
+      (n) => n.kind === "decision" && n.classifier !== "merge",
+    )!;
     const p = at(d.id);
     const merge = ir.nodes.find((n) => n.classifier === "merge")!;
-    const [full, empty] = ir.edges.flatMap((e, i) => (e.from === d.id ? [i] : [])).sort((a, b) => Number(ir.edges[a].to === merge.id) - Number(ir.edges[b].to === merge.id));
-    expect(routes.get(full)!.points[0]).toEqual({ x: p.x + p.w / 2, y: p.y + p.h });
-    expect(routes.get(empty)!.points[0]).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+    const [full, empty] = ir.edges
+      .flatMap((e, i) => (e.from === d.id ? [i] : []))
+      .sort(
+        (a, b) =>
+          Number(ir.edges[a].to === merge.id) -
+          Number(ir.edges[b].to === merge.id),
+      );
+    expect(routes.get(full)!.points[0]).toEqual({
+      x: p.x + p.w / 2,
+      y: p.y + p.h,
+    });
+    expect(routes.get(empty)!.points[0]).toEqual({
+      x: p.x + p.w,
+      y: p.y + p.h / 2,
+    });
     const guardar = at(ir.edges[full].to);
-    expect(Math.abs(guardar.x + guardar.w / 2 - (p.x + p.w / 2)), "Guardar on the decision's axis").toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(guardar.x + guardar.w / 2 - (p.x + p.w / 2)),
+      "Guardar on the decision's axis",
+    ).toBeLessThanOrEqual(2);
   });
 });
 
 describe("the merge and what follows on the decision's axis (PUML-149)", () => {
   it("centres an if's merge, or what follows a while, under its decision, crossing nothing", async () => {
     const cases: [string, (ir: RenderIr) => [string, string]][] = [
-      ["01-if-else", (ir) => [ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!.id, ir.nodes.find((n) => n.classifier === "merge")!.id]],
-      ["03-if-no-else", (ir) => [ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!.id, ir.nodes.find((n) => n.classifier === "merge")!.id]],
-      ["09-while", (ir) => [ir.nodes.find((n) => n.kind === "decision")!.id, ir.nodes.find((n) => n.label === "Informar")!.id]],
-      ["10-while-nested-if", (ir) => [ir.nodes.find((n) => n.kind === "decision")!.id, ir.nodes.find((n) => n.label === "Cerrar")!.id]],
+      [
+        "01-if-else",
+        (ir) => [
+          ir.nodes.find(
+            (n) => n.kind === "decision" && n.classifier !== "merge",
+          )!.id,
+          ir.nodes.find((n) => n.classifier === "merge")!.id,
+        ],
+      ],
+      [
+        "03-if-no-else",
+        (ir) => [
+          ir.nodes.find(
+            (n) => n.kind === "decision" && n.classifier !== "merge",
+          )!.id,
+          ir.nodes.find((n) => n.classifier === "merge")!.id,
+        ],
+      ],
+      [
+        "09-while",
+        (ir) => [
+          ir.nodes.find((n) => n.kind === "decision")!.id,
+          ir.nodes.find((n) => n.label === "Informar")!.id,
+        ],
+      ],
+      [
+        "10-while-nested-if",
+        (ir) => [
+          ir.nodes.find((n) => n.kind === "decision")!.id,
+          ir.nodes.find((n) => n.label === "Cerrar")!.id,
+        ],
+      ],
     ];
     for (const [name, pick] of cases) {
-      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const SRC = readFileSync(
+        join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+        "utf8",
+      );
       const ir = await pumlToIr(SRC);
       const { placed, routes } = await flowLayout(ir);
       const at = (id: string) => placed.find((q) => q.node.id === id)!;
       const [d, n] = pick(ir).map(at);
-      expect(Math.abs(n.x + n.w / 2 - (d.x + d.w / 2)), `${name}: ${n.node.label || "merge"} under ${d.node.label}`).toBeLessThanOrEqual(2);
+      expect(
+        Math.abs(n.x + n.w / 2 - (d.x + d.w / 2)),
+        `${name}: ${n.node.label || "merge"} under ${d.node.label}`,
+      ).toBeLessThanOrEqual(2);
       const leaves = placed.filter((q) => q.node.kind !== "container");
       for (const [i, r] of routes) {
         const e = ir.edges[i];
         const ends = [at(e.from), at(e.to)].filter(Boolean);
         for (let k = 1; k < r.points.length; k++)
-          expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, ends), `${name}: ${e.from}>${e.to} through a node`).toBe(false);
+          expect(
+            segmentCrosses(
+              leaves,
+              r.points[k - 1].x,
+              r.points[k - 1].y,
+              r.points[k].x,
+              r.points[k].y,
+              ends,
+            ),
+            `${name}: ${e.from}>${e.to} through a node`,
+          ).toBe(false);
       }
     }
   });
@@ -679,29 +1183,63 @@ describe("the merge and what follows on the decision's axis (PUML-149)", () => {
 describe("a fork's or a split's bars (PUML-150)", () => {
   it("span every branch, each branch one straight piece at its node's centre, crossing nothing", async () => {
     for (const name of ["11-fork", "13-split"]) {
-      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const SRC = readFileSync(
+        join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+        "utf8",
+      );
       const ir = await pumlToIr(SRC);
       const { placed, routes } = await flowLayout(ir);
       const at = (id: string) => placed.find((q) => q.node.id === id)!;
       const leaves = placed.filter((q) => q.node.kind !== "container");
       for (const bar of placed.filter((q) => q.node.kind === "bar")) {
-        const outs = ir.edges.flatMap((e, i) => (e.from === bar.node.id ? [i] : []));
-        const ins = ir.edges.flatMap((e, i) => (e.to === bar.node.id ? [i] : []));
-        const [branches, end] = outs.length > 1 ? [outs, (i: number) => at(ir.edges[i].to)] : [ins, (i: number) => at(ir.edges[i].from)];
+        const outs = ir.edges.flatMap((e, i) =>
+          e.from === bar.node.id ? [i] : [],
+        );
+        const ins = ir.edges.flatMap((e, i) =>
+          e.to === bar.node.id ? [i] : [],
+        );
+        const [branches, end] =
+          outs.length > 1
+            ? [outs, (i: number) => at(ir.edges[i].to)]
+            : [ins, (i: number) => at(ir.edges[i].from)];
         for (const i of branches) {
           const n = end(i);
           const cx = n.x + n.w / 2;
           const pts = routes.get(i)!.points;
-          expect(pts, `${name}: ${ir.edges[i].from}>${ir.edges[i].to} straight`).toHaveLength(2);
-          expect(pts[0].x === cx && pts[1].x === cx, `${name}: at ${n.node.label}'s centre`).toBe(true);
-          expect(bar.x <= cx && cx <= bar.x + bar.w, `${name}: the bar reaches ${n.node.label}`).toBe(true);
+          expect(
+            pts,
+            `${name}: ${ir.edges[i].from}>${ir.edges[i].to} straight`,
+          ).toHaveLength(2);
+          expect(
+            pts[0].x === cx && pts[1].x === cx,
+            `${name}: at ${n.node.label}'s centre`,
+          ).toBe(true);
+          expect(
+            bar.x <= cx && cx <= bar.x + bar.w,
+            `${name}: the bar reaches ${n.node.label}`,
+          ).toBe(true);
         }
       }
       for (const [i, r] of routes) {
         const e = ir.edges[i];
         for (let k = 1; k < r.points.length; k++)
-          expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${name}: ${e.from}>${e.to}`).toBe(false);
-        for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${name}: ${e.from}>${e.to} x ${j}`).toBe(false);
+          expect(
+            segmentCrosses(
+              leaves,
+              r.points[k - 1].x,
+              r.points[k - 1].y,
+              r.points[k].x,
+              r.points[k].y,
+              [at(e.from), at(e.to)],
+            ),
+            `${name}: ${e.from}>${e.to}`,
+          ).toBe(false);
+        for (const [j, o] of routes)
+          if (j !== i)
+            expect(
+              routesCross(r.points, o.points),
+              `${name}: ${e.from}>${e.to} x ${j}`,
+            ).toBe(false);
       }
     }
   });
@@ -709,38 +1247,77 @@ describe("a fork's or a split's bars (PUML-150)", () => {
 
 describe("a join reached from a loop's decision (w2:p23 on !92)", () => {
   it("keeps the decision's exit out of its own side, not beside its other branch", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     const more = ir.nodes.find((n) => n.label === "¿Más?")!;
     const p = at(more.id);
-    const start = (label: string) => routes.get(ir.edges.findIndex((e) => e.from === more.id && e.label === label))!.points[0];
+    const start = (label: string) =>
+      routes.get(
+        ir.edges.findIndex((e) => e.from === more.id && e.label === label),
+      )!.points[0];
     const [yes, no] = [start("sí"), start("no")];
     // the exit to the join is not pulled to the diamond's middle, and the two labels don't run together (since
     // PUML-152 'no' leaves the left corner, the loop's exit side)
-    expect(no.x, "'no' not pulled under the decision's centre").not.toBe(p.x + p.w / 2);
-    const label = (l: string) => routes.get(ir.edges.findIndex((e) => e.from === more.id && e.label === l))!.label!;
+    expect(no.x, "'no' not pulled under the decision's centre").not.toBe(
+      p.x + p.w / 2,
+    );
+    const label = (l: string) =>
+      routes.get(
+        ir.edges.findIndex((e) => e.from === more.id && e.label === l),
+      )!.label!;
     const [ly, ln] = [label("sí"), label("no")];
-    expect(ly.x + ly.w <= ln.x || ln.x + ln.w <= ly.x || ly.y <= ln.y - ln.h || ln.y <= ly.y - ly.h, "'sí' and 'no' labels apart").toBe(true);
+    expect(
+      ly.x + ly.w <= ln.x ||
+        ln.x + ln.w <= ly.x ||
+        ly.y <= ln.y - ln.h ||
+        ln.y <= ly.y - ly.h,
+      "'sí' and 'no' labels apart",
+    ).toBe(true);
     void yes;
   });
 });
 
 describe("a while whose body is a partition (PUML-153)", () => {
   it("brings its way back into the decision's right corner and takes 'no' down the left, round the partition", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "23-break-in-partition.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     const d = ir.nodes.find((n) => n.label === "¿Quedan?")!;
     const p = at(d.id);
-    const back = ir.edges.findIndex((e) => e.to === d.id && e.kind === "flow" && e.from !== ir.nodes.find((n) => n.kind === "start")!.id);
+    const back = ir.edges.findIndex(
+      (e) =>
+        e.to === d.id &&
+        e.kind === "flow" &&
+        e.from !== ir.nodes.find((n) => n.kind === "start")!.id,
+    );
     const pts = routes.get(back)!.points;
-    expect(pts.at(-1), "into the right corner").toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+    expect(pts.at(-1), "into the right corner").toEqual({
+      x: p.x + p.w,
+      y: p.y + p.h / 2,
+    });
     expect(pts.at(-2)!.y, "coming in level").toBe(p.y + p.h / 2);
-    const no = routes.get(ir.edges.findIndex((e) => e.from === d.id && e.label === "no"))!.points;
-    expect(no[0], "'no' from the left corner").toEqual({ x: p.x, y: p.y + p.h / 2 });
+    const no = routes.get(
+      ir.edges.findIndex((e) => e.from === d.id && e.label === "no"),
+    )!.points;
+    expect(no[0], "'no' from the left corner").toEqual({
+      x: p.x,
+      y: p.y + p.h / 2,
+    });
     const part = placed.find((q) => q.node.kind === "container")!;
     const boxes = [...placed.filter((q) => q.node.kind !== "container")];
     for (const [i, r] of routes) {
@@ -748,15 +1325,33 @@ describe("a while whose body is a partition (PUML-153)", () => {
       const ends = [at(e.from), at(e.to)];
       for (let k = 1; k < r.points.length; k++) {
         const [a, b] = [r.points[k - 1], r.points[k]];
-        expect(segmentCrosses(boxes, a.x, a.y, b.x, b.y, ends), `${e.from}>${e.to} through a node`).toBe(false);
+        expect(
+          segmentCrosses(boxes, a.x, a.y, b.x, b.y, ends),
+          `${e.from}>${e.to} through a node`,
+        ).toBe(false);
       }
       // 'no', and the way back once it has left the partition by its port on the bottom border, run outside the
       // partition: no point of theirs inside it (w2:p23 and w2:pC on !93)
       if (i === back || e.label === "no") {
-        const inside = (q: { x: number; y: number }) => q.x > part.x && q.x < part.x + part.w && q.y > part.y && q.y < part.y + part.h;
-        const out = i === back ? r.points.slice(r.points.findIndex((q) => q.y === part.y + part.h)) : r.points;
-        if (i === back) expect(out.length, "the way back leaves by the bottom border").toBeGreaterThan(1);
-        for (const q of out) expect(inside(q), `${i === back ? "way back" : "'no'"} outside ${part.node.label}`).toBe(false);
+        const inside = (q: { x: number; y: number }) =>
+          q.x > part.x &&
+          q.x < part.x + part.w &&
+          q.y > part.y &&
+          q.y < part.y + part.h;
+        const out =
+          i === back
+            ? r.points.slice(r.points.findIndex((q) => q.y === part.y + part.h))
+            : r.points;
+        if (i === back)
+          expect(
+            out.length,
+            "the way back leaves by the bottom border",
+          ).toBeGreaterThan(1);
+        for (const q of out)
+          expect(
+            inside(q),
+            `${i === back ? "way back" : "'no'"} outside ${part.node.label}`,
+          ).toBe(false);
       }
     }
   });
@@ -764,51 +1359,134 @@ describe("a while whose body is a partition (PUML-153)", () => {
 
 describe("a repeat's backward action (PUML-151)", () => {
   it("sits right of the loop between its top and its condition, on the way back, and what follows comes under the condition", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "07-repeat-backward.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "07-repeat-backward.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const by = (label: string) => placed.find((q) => q.node.label === label)!;
-    const [top, valid, d, warn, save] = ["Pedir dato", "Validar", "¿Inválido?", "Avisar del error", "Guardar"].map(by);
-    expect(warn.x, "right of the loop").toBeGreaterThanOrEqual(Math.max(top.x + top.w, valid.x + valid.w, d.x + d.w));
+    const [top, valid, d, warn, save] = [
+      "Pedir dato",
+      "Validar",
+      "¿Inválido?",
+      "Avisar del error",
+      "Guardar",
+    ].map(by);
+    expect(warn.x, "right of the loop").toBeGreaterThanOrEqual(
+      Math.max(top.x + top.w, valid.x + valid.w, d.x + d.w),
+    );
     expect(warn.y, "below the top").toBeGreaterThanOrEqual(top.y + top.h / 2);
-    expect(warn.y + warn.h, "above the condition").toBeLessThanOrEqual(d.y + d.h / 2);
-    const route = (from: (typeof placed)[number], to: (typeof placed)[number]) => routes.get(ir.edges.findIndex((e) => e.from === from.node.id && e.to === to.node.id))!.points;
-    expect(route(d, warn)[0], "'sí' from the right corner").toEqual({ x: d.x + d.w, y: d.y + d.h / 2 });
+    expect(warn.y + warn.h, "above the condition").toBeLessThanOrEqual(
+      d.y + d.h / 2,
+    );
+    const route = (
+      from: (typeof placed)[number],
+      to: (typeof placed)[number],
+    ) =>
+      routes.get(
+        ir.edges.findIndex(
+          (e) => e.from === from.node.id && e.to === to.node.id,
+        ),
+      )!.points;
+    expect(route(d, warn)[0], "'sí' from the right corner").toEqual({
+      x: d.x + d.w,
+      y: d.y + d.h / 2,
+    });
     const back = route(warn, top);
-    expect(back.at(-1), "into the top's right side").toEqual({ x: top.x + top.w, y: top.y + top.h / 2 });
+    expect(back.at(-1), "into the top's right side").toEqual({
+      x: top.x + top.w,
+      y: top.y + top.h / 2,
+    });
     expect(back.at(-2)!.y, "coming in level").toBe(top.y + top.h / 2);
-    expect(save.x + save.w / 2, "Guardar under the condition").toBe(d.x + d.w / 2);
+    expect(save.x + save.w / 2, "Guardar under the condition").toBe(
+      d.x + d.w / 2,
+    );
     expect(route(d, save), "'no' straight down").toHaveLength(2);
     const leaves = placed.filter((q) => q.node.kind !== "container");
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
-      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   });
 });
 
 describe("a while beside another fork branch (PUML-152)", () => {
   it("keeps its way back on the right and its exit on the left, the other branch making room", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     const more = placed.find((q) => q.node.label === "¿Más?")!;
-    const into = ir.edges.flatMap((e, i) => (e.to === more.node.id && e.kind === "flow" ? [i] : []));
-    const wayBack = into.map((i) => routes.get(i)!.points).find((p) => p.at(-1)!.y === more.y + more.h / 2)!;
-    expect(wayBack, "¿Más?'s way back comes in level at a corner").toBeDefined();
-    expect(wayBack.at(-1), "into its right corner").toEqual({ x: more.x + more.w, y: more.y + more.h / 2 });
-    const no = routes.get(ir.edges.findIndex((e) => e.from === more.node.id && e.label === "no"))!.points;
-    expect(no[0], "'no' from its left corner").toEqual({ x: more.x, y: more.y + more.h / 2 });
+    const into = ir.edges.flatMap((e, i) =>
+      e.to === more.node.id && e.kind === "flow" ? [i] : [],
+    );
+    const wayBack = into
+      .map((i) => routes.get(i)!.points)
+      .find((p) => p.at(-1)!.y === more.y + more.h / 2)!;
+    expect(
+      wayBack,
+      "¿Más?'s way back comes in level at a corner",
+    ).toBeDefined();
+    expect(wayBack.at(-1), "into its right corner").toEqual({
+      x: more.x + more.w,
+      y: more.y + more.h / 2,
+    });
+    const no = routes.get(
+      ir.edges.findIndex((e) => e.from === more.node.id && e.label === "no"),
+    )!.points;
+    expect(no[0], "'no' from its left corner").toEqual({
+      x: more.x,
+      y: more.y + more.h / 2,
+    });
     const leaves = placed.filter((q) => q.node.kind !== "container");
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
-      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   });
 });
@@ -816,35 +1494,89 @@ describe("a while beside another fork branch (PUML-152)", () => {
 describe("a loop's body on its axis (PUML-154)", () => {
   // each loop drawn as one column, as PlantUML does: the nodes listed share their centre
   const column = async (name: string, labels: string[]) => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const cx = labels.map((label) => {
       const p = placed.find((q) => q.node.label === label)!;
       return p.x + p.w / 2;
     });
-    for (const [k, x] of cx.entries()) expect(Math.abs(x - cx[0]), `${labels[k]} under ${labels[0]}`).toBeLessThanOrEqual(2);
+    for (const [k, x] of cx.entries())
+      expect(
+        Math.abs(x - cx[0]),
+        `${labels[k]} under ${labels[0]}`,
+      ).toBeLessThanOrEqual(2);
     const leaves = placed.filter((q) => q.node.kind !== "container");
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
-      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   };
-  it("draws 06-repeat's loop as one column, with no crossings", () => column("06-repeat", ["Generar cuerpo", "Comparar", "¿Cambió?", "Publicar"]));
-  it("draws 07-repeat-backward's loop as one column, with no crossings", () => column("07-repeat-backward", ["Pedir dato", "Validar", "¿Inválido?", "Guardar"]));
-  it("draws 08-repeat-break's loop as one column, with no crossings", () => column("08-repeat-break", ["Leer línea", "¿Fin de fichero?", "Procesar línea", "¿Más?"]));
-  it("draws 09-while's loop as one column, with no crossings", () => column("09-while", ["¿Quedan comentarios?", "Reescribir comentario", "Informar"]));
+  it("draws 06-repeat's loop as one column, with no crossings", () =>
+    column("06-repeat", [
+      "Generar cuerpo",
+      "Comparar",
+      "¿Cambió?",
+      "Publicar",
+    ]));
+  it("draws 07-repeat-backward's loop as one column, with no crossings", () =>
+    column("07-repeat-backward", [
+      "Pedir dato",
+      "Validar",
+      "¿Inválido?",
+      "Guardar",
+    ]));
+  it("draws 08-repeat-break's loop as one column, with no crossings", () =>
+    column("08-repeat-break", [
+      "Leer línea",
+      "¿Fin de fichero?",
+      "Procesar línea",
+      "¿Más?",
+    ]));
+  it("draws 09-while's loop as one column, with no crossings", () =>
+    column("09-while", [
+      "¿Quedan comentarios?",
+      "Reescribir comentario",
+      "Informar",
+    ]));
   // the merge after the while takes Probar under ¿Quedan comentarios?, and the repeat's condition follows (w2:p23, w2:pC)
   it("draws 21-loop-in-partition's two loops as one column, with no crossings", () =>
-    column("21-loop-in-partition", ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?"]));
+    column("21-loop-in-partition", [
+      "Leer",
+      "¿Quedan comentarios?",
+      "Responder",
+      "Probar",
+      "¿Falla?",
+    ]));
 });
 
 describe("a route into a fork bar (PUML-156)", () => {
   const draw = async (name: string) => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     return { ir, ...(await flowLayout(ir)) };
   };
@@ -853,43 +1585,96 @@ describe("a route into a fork bar (PUML-156)", () => {
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     const d = placed.find((q) => q.node.label === "¿Cambió?")!;
     const fork = placed.find((q) => q.node.kind === "bar")!;
-    const into = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === fork.node.id))!.points;
-    expect(into, "one vertical piece at ¿Cambió?'s centre").toEqual([{ x: d.x + d.w / 2, y: d.y + d.h }, { x: d.x + d.w / 2, y: fork.y }]);
+    const into = routes.get(
+      ir.edges.findIndex((e) => e.from === d.node.id && e.to === fork.node.id),
+    )!.points;
+    expect(into, "one vertical piece at ¿Cambió?'s centre").toEqual([
+      { x: d.x + d.w / 2, y: d.y + d.h },
+      { x: d.x + d.w / 2, y: fork.y },
+    ]);
     const leaves = placed.filter((q) => q.node.kind !== "container");
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
-      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   });
   it("keeps a fork bar within its branches when the route into it comes from beyond, the route keeping its jog", async () => {
     const { ir, placed, routes } = await draw("17-detach-kill");
-    const fork = placed.find((q) => q.node.kind === "bar" && ir.edges.filter((e) => e.from === q.node.id).length > 1)!;
-    const kids = ir.edges.filter((e) => e.from === fork.node.id).map((e) => placed.find((q) => q.node.id === e.to)!);
+    const fork = placed.find(
+      (q) =>
+        q.node.kind === "bar" &&
+        ir.edges.filter((e) => e.from === q.node.id).length > 1,
+    )!;
+    const kids = ir.edges
+      .filter((e) => e.from === fork.node.id)
+      .map((e) => placed.find((q) => q.node.id === e.to)!);
     const centres = kids.map((q) => q.x + q.w / 2);
     // BAR_PAD (12) past the outer branches' centres, as spanBars makes it
-    expect(fork.x + fork.w, "the bar ends past its right branch by its pad, not under Seguir").toBeLessThanOrEqual(Math.max(...centres) + 12);
+    expect(
+      fork.x + fork.w,
+      "the bar ends past its right branch by its pad, not under Seguir",
+    ).toBeLessThanOrEqual(Math.max(...centres) + 12);
     const seguir = placed.find((q) => q.node.label === "Seguir")!;
-    expect(routes.get(ir.edges.findIndex((e) => e.from === seguir.node.id && e.to === fork.node.id))!.points.length, "Seguir's way in jogs").toBeGreaterThan(2);
+    expect(
+      routes.get(
+        ir.edges.findIndex(
+          (e) => e.from === seguir.node.id && e.to === fork.node.id,
+        ),
+      )!.points.length,
+      "Seguir's way in jogs",
+    ).toBeGreaterThan(2);
   });
 });
 
 describe("an elseif row's branches (PUML-157)", () => {
   const row = async (name: string) => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const by = (label: string) => placed.find((q) => q.node.label === label)!;
-    const route = (from: string, label: string) => routes.get(ir.edges.findIndex((e) => e.from === by(from).node.id && e.label === label))!.points;
+    const route = (from: string, label: string) =>
+      routes.get(
+        ir.edges.findIndex(
+          (e) => e.from === by(from).node.id && e.label === label,
+        ),
+      )!.points;
     for (const d of ["¿Rojo?", "¿Ámbar?", "¿Verde?"].map(by)) {
       const cx = d.x + d.w / 2;
       const yes = route(d.node.label!, "sí");
-      expect(yes, `${d.node.label} 'sí' straight down from its bottom vertex`).toEqual([{ x: cx, y: d.y + d.h }, { x: cx, y: yes[1].y }]);
+      expect(
+        yes,
+        `${d.node.label} 'sí' straight down from its bottom vertex`,
+      ).toEqual([
+        { x: cx, y: d.y + d.h },
+        { x: cx, y: yes[1].y },
+      ]);
     }
     const green = by("¿Verde?");
     const no = route("¿Verde?", "no");
-    expect(no[0], "'no' from ¿Verde?'s right corner").toEqual({ x: green.x + green.w, y: green.y + green.h / 2 });
+    expect(no[0], "'no' from ¿Verde?'s right corner").toEqual({
+      x: green.x + green.w,
+      y: green.y + green.h / 2,
+    });
     expect(no[1].y, "level").toBe(no[0].y);
     expect(no.at(-1)!.x, "then down").toBe(no.at(-2)!.x);
     const leaves = placed.filter((q) => q.node.kind !== "container");
@@ -897,60 +1682,201 @@ describe("an elseif row's branches (PUML-157)", () => {
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
       // (the ways into one merge share its bar by design)
-      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i && ir.edges[j].to !== e.to)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   };
-  it("drops each 'sí' straight and takes the else out of the last decision's right corner, crossing nothing", () => row("02-if-elseif-else"));
+  it("drops each 'sí' straight and takes the else out of the last decision's right corner, crossing nothing", () =>
+    row("02-if-elseif-else"));
   it("does the same inside a partition", () => row("22-elseif-in-partition"));
 });
 
 describe("an if inside a loop's body (PUML-158)", () => {
   it("comes onto the loop's column as one block, its branches keeping their corners, crossing nothing", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "10-while-nested-if.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "10-while-nested-if.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const by = (label: string) => placed.find((q) => q.node.label === label)!;
     const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
     const top = by("¿Hay tareas?");
     const blocked = by("¿Bloqueada?");
-    const merge = placed.find((q) => q.node.kind === "decision" && q.node.classifier === "merge")!;
-    for (const p of [by("Tomar tarea"), blocked, merge]) expect(Math.abs(centre(p) - centre(top)), `${p.node.label || "merge"} on the column`).toBeLessThanOrEqual(2);
-    const route = (from: (typeof placed)[number], to: string) => routes.get(ir.edges.findIndex((e) => e.from === from.node.id && e.to === by(to).node.id))!.points;
-    expect(route(blocked, "Aparcar")[0], "'sí' from the left corner").toEqual({ x: blocked.x, y: blocked.y + blocked.h / 2 });
-    expect(route(blocked, "Hacer")[0], "'no' from the right corner").toEqual({ x: blocked.x + blocked.w, y: blocked.y + blocked.h / 2 });
+    const merge = placed.find(
+      (q) => q.node.kind === "decision" && q.node.classifier === "merge",
+    )!;
+    for (const p of [by("Tomar tarea"), blocked, merge])
+      expect(
+        Math.abs(centre(p) - centre(top)),
+        `${p.node.label || "merge"} on the column`,
+      ).toBeLessThanOrEqual(2);
+    const route = (from: (typeof placed)[number], to: string) =>
+      routes.get(
+        ir.edges.findIndex(
+          (e) => e.from === from.node.id && e.to === by(to).node.id,
+        ),
+      )!.points;
+    expect(route(blocked, "Aparcar")[0], "'sí' from the left corner").toEqual({
+      x: blocked.x,
+      y: blocked.y + blocked.h / 2,
+    });
+    expect(route(blocked, "Hacer")[0], "'no' from the right corner").toEqual({
+      x: blocked.x + blocked.w,
+      y: blocked.y + blocked.h / 2,
+    });
     const leaves = placed.filter((q) => q.node.kind !== "container");
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
       // (the ways into one merge share its bar by design)
-      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i && ir.edges[j].to !== e.to)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   });
 });
 
 describe("a while whose body is a partition (PUML-159)", () => {
   it("drops 'sí' straight onto the partition, its insides on the decision's column, crossing nothing", async () => {
-    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const SRC = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "corpus",
+        "activity",
+        "23-break-in-partition.puml",
+      ),
+      "utf8",
+    );
     const ir = await pumlToIr(SRC);
     const { placed, routes } = await flowLayout(ir);
     const by = (label: string) => placed.find((q) => q.node.label === label)!;
     const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
     const d = by("¿Quedan?");
-    const yes = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.label === "sí"))!.points;
-    expect(yes.every((q) => q.x === centre(d)), "'sí' one vertical line under ¿Quedan?").toBe(true);
-    for (const label of ["Leer", "¿Roto?", "Guardar"]) expect(Math.abs(centre(by(label)) - centre(d)), `${label} on the column`).toBeLessThanOrEqual(2);
+    const yes = routes.get(
+      ir.edges.findIndex((e) => e.from === d.node.id && e.label === "sí"),
+    )!.points;
+    expect(
+      yes.every((q) => q.x === centre(d)),
+      "'sí' one vertical line under ¿Quedan?",
+    ).toBe(true);
+    for (const label of ["Leer", "¿Roto?", "Guardar"])
+      expect(
+        Math.abs(centre(by(label)) - centre(d)),
+        `${label} on the column`,
+      ).toBeLessThanOrEqual(2);
     const leaves = placed.filter((q) => q.node.kind !== "container");
     const at = (id: string) => placed.find((q) => q.node.id === id)!;
     for (const [i, r] of routes) {
       const e = ir.edges[i];
       for (let k = 1; k < r.points.length; k++)
-        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
       // (the ways into one merge share its bar by design)
-      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+      for (const [j, o] of routes)
+        if (j !== i && ir.edges[j].to !== e.to)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
     }
   });
+});
+
+describe("an elseif row's merge (PUML-160)", () => {
+  const check = async (name: string) => {
+    const SRC = readFileSync(
+      join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`),
+      "utf8",
+    );
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const xs = ["Parar", "Esperar"].map((l) => centre(by(l)));
+    const middle = (xs[0] + xs[1]) / 2;
+    const merge = placed.find(
+      (q) => q.node.kind === "decision" && q.node.classifier === "merge",
+    )!;
+    for (const p of [merge, by("Fin del cruce")])
+      expect(
+        Math.abs(centre(p) - middle),
+        `${p.node.label || "merge"} under the middle`,
+      ).toBeLessThanOrEqual(2);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(
+          segmentCrosses(
+            leaves,
+            r.points[k - 1].x,
+            r.points[k - 1].y,
+            r.points[k].x,
+            r.points[k].y,
+            [at(e.from), at(e.to)],
+          ),
+          `${e.from}>${e.to}`,
+        ).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes)
+        if (j !== i && ir.edges[j].to !== e.to)
+          expect(
+            routesCross(r.points, o.points),
+            `${e.from}>${e.to} x ${j}`,
+          ).toBe(false);
+    }
+  };
+  it("sits with Fin del cruce under the middle of the row's branches, crossing nothing (02)", () =>
+    check("02-if-elseif-else"));
+  it("sits with Fin del cruce under the middle of the row's branches, crossing nothing, inside a partition (22)", () =>
+    check("22-elseif-in-partition"));
 });
