@@ -3,7 +3,7 @@
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
-// @covers render.engine.toElk, render.engine.unportedNotice
+// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges
 import { describe, expect, it } from "vitest";
 
 import {
@@ -20,6 +20,8 @@ import {
   emitEdge,
   emitNode,
   headerText,
+  JOIN_GAP,
+  joinAtMerges,
   labelBox,
   layout,
   layoutLanes,
@@ -1351,5 +1353,75 @@ describe("renderSvg", () => {
   it("applies the tokens it was given", async () => {
     const svg = await renderSvg(doc([box("a")]), { tokens: { "--pr-edge-width": "3" } });
     expect(svg).toContain("--pr-edge-width: 3;");
+  });
+});
+
+describe("joinAtMerges", () => {
+  // a merge diamond at (190..210, 300..320), its top corner at (200, 300)
+  const merge = { node: { id: "m", kind: "decision" as const, label: "", classifier: "merge" }, x: 190, y: 300, w: 20, h: 20 };
+  const action = (id: string, x: number) => ({ node: { id, kind: "action" as const, label: id }, x: x - 30, y: 200, w: 60, h: 40 });
+  const into = (x: number) => ({ points: [{ x, y: 240 }, { x, y: 270 }, { x: 200, y: 270 }, { x: 200, y: 300 }] });
+  const ir = (from: string[]): RenderIr => ({
+    nodes: [],
+    edges: from.map((f) => ({ from: f, to: "m", kind: "flow" as const })),
+  }) as unknown as RenderIr;
+  const bar = 300 - JOIN_GAP;
+
+  it("drops every branch onto one bar above the diamond, the one nearest its middle carrying the only arrowhead", () => {
+    const placed = [action("a", 50), action("b", 190), action("c", 350), merge];
+    const routes = new Map([[0, into(50)], [1, into(190)], [2, into(350)]]);
+    joinAtMerges(ir(["a", "b", "c"]), placed, routes);
+    expect(routes.get(0)).toEqual({ points: [{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }], label: undefined, head: false });
+    expect(routes.get(1)).toEqual({ points: [{ x: 190, y: 240 }, { x: 190, y: bar }, { x: 200, y: bar }, { x: 200, y: 300 }], label: undefined, head: true });
+    expect(routes.get(2)).toEqual({ points: [{ x: 350, y: 240 }, { x: 350, y: bar }, { x: 200, y: bar }], label: undefined, head: false });
+    expect([...routes.values()].filter((r) => r.head !== false)).toHaveLength(1);
+  });
+
+  it("lets a carrier a few pixels off the diamond's middle leave its node under the corner and go straight in", () => {
+    const routes = new Map([[0, into(50)], [1, into(197)]]);
+    joinAtMerges(ir(["a", "b"]), [action("a", 50), action("b", 197), merge], routes);
+    expect(routes.get(1)?.points).toEqual([{ x: 200, y: 240 }, { x: 200, y: bar }, { x: 200, y: 300 }]);
+    expect(routes.get(0)?.points).toEqual([{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }]);
+  });
+
+  it("moves a joined branch's label beside its new way down, keeping its size", () => {
+    const routes = new Map([
+      [0, { ...into(50), label: { x: 150, y: 265, w: 20, h: 14 } }],
+      [1, into(350)],
+    ]);
+    joinAtMerges(ir(["a", "c"]), [action("a", 50), action("c", 350), merge], routes);
+    expect(routes.get(0)?.label).toEqual({ x: 56, y: 253, w: 20, h: 14 });
+  });
+
+  it("leaves a merge with one branch, and a branch whose way down would cross a node, as they were", () => {
+    const lone = new Map([[0, into(50)]]);
+    joinAtMerges(ir(["a"]), [action("a", 50), merge], lone);
+    expect(lone.get(0)).toEqual(into(50));
+    // a box between c and the bar: c keeps its route, a and b still join
+    const wall = { node: { id: "w", kind: "action" as const, label: "w" }, x: 330, y: 250, w: 40, h: 20 };
+    const routes = new Map([[0, into(50)], [1, into(190)], [2, into(350)]]);
+    joinAtMerges(ir(["a", "b", "c"]), [action("a", 50), action("b", 190), action("c", 350), wall, merge], routes);
+    expect(routes.get(2)).toEqual(into(350));
+    expect(routes.get(0)?.head).toBe(false);
+    expect(routes.get(1)?.head).toBe(true);
+  });
+
+  it("leaves a merge with no room above it for the bar as it was", () => {
+    const close = { ...merge, y: 245 }; // the branches' nodes end at 240
+    const routes = new Map([[0, { points: [{ x: 50, y: 240 }, { x: 200, y: 245 }] }], [1, { points: [{ x: 350, y: 240 }, { x: 200, y: 245 }] }]]);
+    const before = structuredClone([...routes]);
+    joinAtMerges(ir(["a", "b"]), [action("a", 50), action("c", 350), close], routes);
+    expect([...routes]).toEqual(before);
+  });
+});
+
+describe("emitEdge without a head", () => {
+  it("draws a route that ends on a bar without its arrowhead", () => {
+    const at = (id: string, y: number) => ({ node: { id, kind: "action" as const, label: id }, x: 0, y, w: 40, h: 20 });
+    const byId = new Map([["a", at("a", 0)], ["b", at("b", 100)]]);
+    const edge = { from: "a", to: "b", kind: "flow" as const };
+    const route = { points: [{ x: 20, y: 20 }, { x: 20, y: 80 }] };
+    expect(emitEdge(edge, byId, "p-", route).path).toContain("marker-end");
+    expect(emitEdge(edge, byId, "p-", { ...route, head: false }).path).not.toContain("marker-end");
   });
 });

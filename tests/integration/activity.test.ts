@@ -370,3 +370,17 @@ describe("activity notes (PUML-132)", () => {
     expect(svg).toContain('data-id="n"');
   });
 });
+
+describe("branches that rejoin at a merge (PUML-140)", () => {
+  const CORPUS = "@startuml\nstart\nif (¿Rojo?) then (sí)\n  :Parar;\nelseif (¿Ámbar?) then (sí)\n  :Frenar;\nelseif (¿Verde?) then (sí)\n  :Seguir;\nelse (no)\n  :Esperar;\nendif\n:Fin del cruce;\nstop\n@enduml\n";
+  it("meet on one bar above the merge diamond, and one arrowhead enters it", async () => {
+    const svg = await renderSvg(await pumlToIr(CORPUS));
+    const into = [...svg.matchAll(/<g class="pr-edge-group" data-from="([^"]*)" data-to="merge-1"[^>]*>(?:<title>[^<]*<\/title>)?<path class="pr-edge-hit" d="([^"]*)"\/><path class="pr-edge pr-edge-flow" d="[^"]*"( marker-end="[^"]*")?\/>/g)];
+    expect(into).toHaveLength(4);
+    expect(into.filter((m) => m[3])).toHaveLength(1);
+    // every branch reaches the same height, the bar, before the merge
+    const bars = new Set(into.map((m) => [...m[2].matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map((p) => Number(p[2]))[0]));
+    expect(bars.size).toBe(1);
+    expect(tops(svg).get("merge-1")! - [...bars][0]).toBeGreaterThan(0);
+  });
+});
