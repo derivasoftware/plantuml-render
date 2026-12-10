@@ -1890,16 +1890,27 @@ describe("spanBars", () => {
     // the one route into the fork keeps its way
     expect(routes.get(0)!.points).toEqual([{ x: 200, y: 60 }, { x: 200, y: 100 }]);
   });
-  it("keeps a decision's branch on its own route, the bar reaching its end", () => {
+  it("keeps a decision's branch that leaves a corner on its own route, the bar reaching its end", () => {
     const { placed, routes } = scene();
     const dc: IrNode = { ...c, kind: "decision" };
     const withD = doc(ir.nodes.map((n) => (n.id === "c" ? dc : n)), ir.edges);
     placed[4] = at(dc, 270, 160, 60, 40);
+    // out of its left corner, as a loop's exit (19's ¿Más? 'no')
+    routes.set(6, { points: [{ x: 270, y: 180 }, { x: 240, y: 180 }, { x: 240, y: 280 }] });
     const exit = routes.get(6)!;
     spanBars(withD, placed, routes);
     expect(routes.get(6)).toBe(exit);
     expect([placed[5].x, placed[5].x + placed[5].w]).toEqual([88, 252]);
     expect(routes.get(4)!.points).toEqual([{ x: 100, y: 200 }, { x: 100, y: 280 }]);
+  });
+  it("drops a decision's branch that leaves its bottom vertex straight into the join, the bar spanning it (PUML-163)", () => {
+    // as 19's ¿Fallo? 'no': out of the bottom vertex, then a jog onto the join
+    const { placed, routes } = scene();
+    const dc: IrNode = { ...c, kind: "decision" };
+    placed[4] = at(dc, 270, 160, 60, 40);
+    spanBars(doc(ir.nodes.map((n) => (n.id === "c" ? dc : n)), ir.edges), placed, routes);
+    expect(routes.get(6)!.points).toEqual([{ x: 300, y: 200 }, { x: 300, y: 280 }]);
+    expect([placed[5].x, placed[5].x + placed[5].w]).toEqual([88, 312]);
   });
   it("drops a fork's branch straight onto a decision's top vertex", () => {
     const { placed, routes } = scene();
@@ -2035,9 +2046,16 @@ describe("a break out of its decision's bottom vertex (PUML-162)", () => {
     expect(breaks(doc([t, d, b, z], [flow("t", "d"), flow("d", "b", "sí"), flow("b", "t"), flow("d", "z", "no")])).size).toBe(0);
   });
   it("takes the other branch out of the right corner, half a BACK_GAP out, down half way, back and into its node", () => {
-    expect(breakSide(at(k, 100, 150, 100, 40), at(g, 110, 240, 80, 30))).toEqual([
-      { x: 200, y: 170 }, { x: 200 + BACK_GAP / 2, y: 170 }, { x: 200 + BACK_GAP / 2, y: 215 }, { x: 150, y: 215 }, { x: 150, y: 240 },
+    expect(breakSide(at(k, 100, 150, 100, 40), at(g, 110, 260, 80, 30))).toEqual([
+      { x: 200, y: 170 }, { x: 200 + BACK_GAP / 2, y: 170 }, { x: 200 + BACK_GAP / 2, y: 225 }, { x: 150, y: 225 }, { x: 150, y: 260 },
     ]);
+  });
+  it("runs the other branch's level piece at least 26 px below the decision, clear of the break's label (w2:pC on !104)", () => {
+    // half way would be 215, a px under the label's box
+    expect(breakSide(at(k, 100, 150, 100, 40), at(g, 110, 240, 80, 30))[2].y).toBe(216);
+  });
+  it("keeps room for the arrowhead: never closer than 12 px above the node", () => {
+    expect(breakSide(at(k, 100, 150, 100, 40), at(g, 110, 220, 80, 30))[2].y).toBe(208);
   });
   it("draws the break from the bottom vertex, a short drop, then left, and its decision's other branch by breakSide", () => {
     const { placed, routes } = scene();

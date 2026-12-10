@@ -1273,14 +1273,21 @@ export function breaks(ir: RenderIr): Set<number> {
   );
 }
 
+/** How far below a break's decision breakSide's level piece runs at least: clear of the break's label (baseline 13
+ * below the vertex, PUML-133's rule). */
+const BREAK_LABEL_ROOM = 26;
+/** The least a route drops into a node's top after its last level piece: room for its arrowhead. */
+const ARROW_ROOM = 12;
+
 /** A break's decision's other branch, as PlantUML draws it once the break takes the bottom vertex (PUML-162): out
- * of the right corner, right, down half way to its node, back over it and down into its top. Half a BACK_GAP out,
- * inside the channel a loop's way back takes on that side. */
+ * of the right corner, right, down half way to its node (lower when the break's label needs the room), back over it
+ * and down into its top. Half a BACK_GAP out, inside the channel a loop's way back takes on that side. */
 export function breakSide(s: Placed, u: Placed): { x: number; y: number }[] {
   const cy = Math.round(s.y + s.h / 2);
   const rx = s.x + s.w + BACK_GAP / 2;
   const ux = Math.round(u.x + u.w / 2);
-  const ym = Math.round((s.y + s.h + u.y) / 2);
+  // (below the break's label beside its drop, when there is room above the node for an arrowhead: w2:pC on !104)
+  const ym = Math.max(Math.round((s.y + s.h + u.y) / 2), Math.min(s.y + s.h + BREAK_LABEL_ROOM, u.y - ARROW_ROOM));
   return [{ x: s.x + s.w, y: cy }, { x: rx, y: cy }, { x: rx, y: ym }, { x: ux, y: ym }, { x: ux, y: u.y }];
 }
 
@@ -1821,7 +1828,8 @@ const BAR_PAD = 12;
  * plus BAR_PAD at each end, and each branch becomes one vertical piece between
  * the bar and its node's centre; a decision's way into a join keeps its own
  * route, the bar reaching its end, and a join reached only that way keeps
- * its bar. The one route on the other side drops straight from (or into)
+ * its bar, unless it leaves the decision's bottom vertex, where it drops
+ * straight like any node's (PUML-163). The one route on the other side drops straight from (or into)
  * its node when it meets the node's bottom (or top) where the bar so spanned
  * already reaches; the bar never widens for it (PUML-156). The nodes keep
  * their places. Refused, the bar
@@ -1846,7 +1854,13 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     if (ends.some((p) => !p || (below ? p.y < bar.y + bar.h : p.y + p.h > bar.y))) continue;
     // a decision's branch keeps its own route: straightened to the centre it would leave the bottom vertex beside
     // the decision's other branch (19's ¿Más? 'no' beside 'sí', w2:p23 on !92); the bar only reaches its end
-    const own = branches.map((_, k) => !below && ends[k].node.kind === "decision");
+    // (one that leaves the decision's bottom vertex, as a repeat's 'no' does, drops straight like any node's: 19's
+    // ¿Fallo?, PUML-163)
+    const vertex = (i: number, p: Placed) => {
+      const first = routes.get(i)!.points[0];
+      return first.y === p.y + p.h && first.x === cx(p);
+    };
+    const own = branches.map((i, k) => !below && ends[k].node.kind === "decision" && !vertex(i, ends[k]));
     const barEnd = (i: number) => {
       const pts = routes.get(i)!.points;
       return below ? pts[0].x : pts[pts.length - 1].x;

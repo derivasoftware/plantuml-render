@@ -1041,3 +1041,35 @@ describe("a break's decision (PUML-162)", () => {
   it("takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a repeat (08)", () => check("08-repeat-break", "¿Fin de fichero?", "Procesar línea"));
   it("takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a while's partition (23)", () => check("23-break-in-partition", "¿Roto?", "Guardar"));
 });
+
+describe("a decision's way into a join, and a break's label (PUML-163)", () => {
+  it("drops 19's ¿Fallo? 'no' from its bottom vertex straight into the join, crossing nothing", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const d = placed.find((q) => q.node.label === "¿Fallo?")!;
+    const bar = placed.find((q) => q.node.kind === "bar" && ir.edges.some((e) => e.from === d.node.id && e.to === q.node.id))!;
+    const no = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === bar.node.id))!.points;
+    expect(no, "one vertical line from the bottom vertex onto the bar").toEqual([{ x: Math.round(d.x + d.w / 2), y: d.y + d.h }, { x: Math.round(d.x + d.w / 2), y: bar.y }]);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+  it("keeps 23's break label clear of its decision's other branch", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "23-break-in-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const d = placed.find((q) => q.node.label === "¿Roto?")!;
+    const u = placed.find((q) => q.node.label === "Guardar")!;
+    const label = routes.get([...breaks(ir)][0])!.label!;
+    const side = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === u.node.id))!.points;
+    // the label's box runs from y - h to y (as the bounds take it); the level piece at least 6 px below it
+    expect(side[2].y - label.y, "level piece below the label").toBeGreaterThanOrEqual(6);
+  });
+});
