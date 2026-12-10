@@ -135,6 +135,7 @@ export async function renderSvg(input: unknown, opts: RenderOptions = {}): Promi
     return emit(ir, lanes.placed, lanes.routes, opts.tokens);
   }
   const { placed, routes } = await layout(ir);
+  loopBackRoutes(ir, placed, routes);
   joinAtMerges(ir, placed, routes);
   if (opts.positions && Object.keys(opts.positions).length > 0) {
     // Dragged nodes leave the router's polylines behind: edges fall back
@@ -744,6 +745,124 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
   return { placed, routes };
 }
 
+/** How far right of the nodes it passes a loop's way back runs up (PUML-141), and how far apart two such channels sit. */
+export const BACK_GAP = 18;
+const BACK_STEP = 10;
+
+/**
+ * A loop's way back enters its node from the side (PUML-141).
+ *
+ * The frontend emits an activity's nodes in source order and the layout
+ * breaks cycles by model order, so a flow into a node above its source is a
+ * loop's way back, and ELK draws it reversed: out of its source's top and
+ * into its target's bottom, where the loop leaves (a while's decision, a
+ * repeat's entry diamond), or out of a merge's top corner, where the
+ * branches come in. PlantUML leaves the body from below, a diamond from its
+ * right corner, runs up a channel just right of the loop's own nodes and
+ * enters the loop's node from the right; a source already right of its
+ * target goes straight up and turns in. Inner loops take the inner channels;
+ * when the right side is taken (another fork branch beside the loop), the
+ * mirror on the left. A way back that would cross a node or another edge's
+ * route on both sides keeps its route; diagrams without a decision (state machines) are left as they
+ * were. Its label sits beside the route's first point, the branch-label rule.
+ */
+export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  if (!ir.nodes.some((n) => n.kind === "decision")) return;
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const backs = ir.edges
+    .map((edge, index) => ({ edge, index, s: byId.get(edge.from), t: byId.get(edge.to) }))
+    .filter((b): b is { edge: IrEdge; index: number; s: Placed; t: Placed } => b.edge.kind === "flow" && !!b.s && !!b.t && routes.has(b.index) && b.t.y + b.t.h <= b.s.y)
+    .sort((a, b) => a.s.y - a.t.y - (b.s.y - b.t.y));
+  const taken: { x: number; y0: number; y1: number }[] = [];
+  for (const { edge, index, s, t } of backs) {
+    const ty = Math.round(t.y + t.h / 2);
+    const sx = Math.round(s.x + s.w / 2);
+    // the loop's own nodes: on a path from its target to its source that does not take the way back (w2:p23)
+    const reach = (from: string, next: (e: IrEdge) => [string, string]) => {
+      const seen = new Set([from]);
+      for (const stack = [from]; stack.length; ) {
+        const at = stack.pop()!;
+        ir.edges.forEach((e, i) => {
+          const [a, b] = next(e);
+          if (i !== index && e.kind === "flow" && a === at && !seen.has(b)) seen.add(b) && stack.push(b);
+        });
+      }
+      return seen;
+    };
+    const down = reach(t.node.id, (e) => [e.from, e.to]);
+    const up = reach(s.node.id, (e) => [e.to, e.from]);
+    const own = leaves.filter((p) => down.has(p.node.id) && up.has(p.node.id));
+    // through no node and across no other edge's route (code-f3 and w2:pC on !78)
+    const others = [...routes].filter(([i]) => i !== index).map(([, r]) => r.points);
+    const clear = (points: { x: number; y: number }[]) =>
+      points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t])) &&
+      !others.some((route) => routesCross(points, route));
+    const set = (points: { x: number; y: number }[]) => {
+      // the label beside the route's first point, as a branch's is (the PUML-133 rule)
+      const first = points[0];
+      const w = (edge.label?.length ?? 0) * LABEL_CHAR_W;
+      const label = edge.label ? { x: first.x + (points[1].x < first.x ? -4 - w : 4), y: first.y - 4, w, h: LABEL_H } : undefined;
+      routes.set(index, { ...routes.get(index)!, points, label });
+    };
+    // a source already right of its target goes straight up and turns in
+    if (s.x >= t.x + t.w + BACK_GAP) {
+      const up = [{ x: sx, y: s.y }, { x: sx, y: ty }, { x: t.x + t.w, y: ty }];
+      if (clear(up)) {
+        set(up);
+        continue;
+      }
+    }
+    // else up a channel on the right; when the right is taken by something else, on the left
+    for (const dir of [1, -1]) {
+      const edgeOf = (p: Placed) => (dir > 0 ? p.x + p.w : p.x);
+      const start =
+        s.node.kind === "decision"
+          ? [{ x: edgeOf(s), y: Math.round(s.y + s.h / 2) }]
+          : [{ x: sx, y: s.y + s.h }, { x: sx, y: s.y + s.h + JOIN_DROP }];
+      const y0 = start[start.length - 1].y;
+      const into = { x: edgeOf(t), y: ty };
+      const far = (...xs: number[]) => (dir > 0 ? Math.max(...xs) : Math.min(...xs));
+      // just outside the loop's own nodes (the frontend emits them from its target to its source) and its inner
+      // loops' channels: beside the loop, not outside its neighbours
+      const passed = own.map(edgeOf);
+      const inner = taken.filter((c) => c.y0 < y0 && c.y1 > ty && Math.sign(c.x - into.x) === dir).map((c) => c.x + dir * (BACK_STEP - BACK_GAP));
+      const x = far(edgeOf(s), into.x, ...passed, ...inner) + dir * BACK_GAP;
+      const points = [...start, { x, y: y0 }, { x, y: ty }, into];
+      if (!clear(points)) continue;
+      taken.push({ x, y0: ty, y1: y0 });
+      set(points);
+      break;
+    }
+  }
+}
+
+/** Whether two orthogonal routes cross or run along each other; meeting only at an end does not count. */
+export function routesCross(a: { x: number; y: number }[], b: { x: number; y: number }[]): boolean {
+  const segs = (r: { x: number; y: number }[]) => r.slice(1).map((p, i) => [r[i], p] as const);
+  const within = (v: number, p: number, q: number) => v > Math.min(p, q) && v < Math.max(p, q);
+  const overlap = (p0: number, p1: number, q0: number, q1: number) => Math.min(Math.max(p0, p1), Math.max(q0, q1)) > Math.max(Math.min(p0, p1), Math.min(q0, q1));
+  return segs(a).some(([a0, a1]) =>
+    segs(b).some(([b0, b1]) => {
+      const av = a0.x === a1.x;
+      const bv = b0.x === b1.x;
+      if (av !== bv) {
+        const [v0, v1, h0, h1] = av ? [a0, a1, b0, b1] : [b0, b1, a0, a1];
+        return within(v0.x, h0.x, h1.x) && within(h0.y, v0.y, v1.y);
+      }
+      // the same direction: an overlap of some length on one line
+      return av ? a0.x === b0.x && overlap(a0.y, a1.y, b0.y, b1.y) : a0.y === b0.y && overlap(a0.x, a1.x, b0.x, b1.x);
+    }),
+  );
+}
+
+/** Whether an axis-parallel segment passes through any node but those skipped. */
+export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: number, y1: number, skip: Placed[]): boolean {
+  return leaves.some(
+    (p) => !skip.includes(p) && Math.max(x0, x1) > p.x && Math.min(x0, x1) < p.x + p.w && Math.max(y0, y1) > p.y && Math.min(y0, y1) < p.y + p.h,
+  );
+}
+
 /** How far above a merge diamond the branches that rejoin there meet on a bar: room for one arrowhead (PUML-140). */
 export const JOIN_GAP = 18;
 /** The least a branch drops from its node before it meets the bar. */
@@ -767,12 +886,6 @@ const JOIN_SNAP = 4;
 export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
   const byId = new Map(placed.map((p) => [p.node.id, p]));
   const leaves = placed.filter((p) => p.node.kind !== "container");
-  const crosses = (x0: number, y0: number, x1: number, y1: number, skip: Placed[]) =>
-    leaves.some(
-      (p) =>
-        !skip.includes(p) &&
-        Math.max(x0, x1) > p.x && Math.min(x0, x1) < p.x + p.w && Math.max(y0, y1) > p.y && Math.min(y0, y1) < p.y + p.h,
-    );
   for (const merge of placed) {
     if (merge.node.kind !== "decision" || classifierOf(merge.node) !== "merge") continue;
     const cx = Math.round(merge.x + merge.w / 2);
@@ -788,7 +901,7 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
       const end = route.points[route.points.length - 1];
       if (Math.abs(end.y - top) > 2 || end.x < merge.x || end.x > merge.x + merge.w) return; // not on its top corner
       if (Math.abs(start.y - (source.y + source.h)) > 2 || start.y + JOIN_DROP > bar) return; // not leaving downwards, or no room
-      if (crosses(start.x, start.y, start.x, bar, [source, merge]) || crosses(start.x, bar, cx, bar, [source, merge])) return;
+      if (segmentCrosses(leaves, start.x, start.y, start.x, bar, [source, merge]) || segmentCrosses(leaves, start.x, bar, cx, bar, [source, merge])) return;
       joined.push({ index, route, start });
     });
     if (joined.length < 2) continue;
