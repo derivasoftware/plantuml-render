@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece
 import { describe, expect, it } from "vitest";
 
 import {
@@ -34,6 +34,7 @@ import {
   exitHints,
   wayBack,
   flowLayout,
+  borderPiece,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1729,5 +1730,29 @@ describe("flowLayout", () => {
     const { placed, routes } = await flowLayout(flat);
     expect(placed).toHaveLength(2);
     expect(routes.size).toBe(1);
+  });
+});
+
+describe("borderPiece", () => {
+  const at = (id: string, x: number, y: number, w = 40, h = 20) => ({ node: { id, kind: "action", label: id } as IrNode, x, y, w, h });
+  const bounds = { left: 0, right: 100, top: 0, bottom: 200 };
+  it("goes straight down from a node with nothing below it", () => {
+    expect(borderPiece([at("a", 30, 150)], [], "a", true, bounds)).toEqual([{ x: 50, y: 170 }, { x: 50, y: 200 }]);
+  });
+  it("leaves by the left side when the straight piece crosses a node below (PUML-147)", () => {
+    expect(borderPiece([at("a", 30, 50), at("b", 30, 120)], [], "a", true, bounds)).toEqual([
+      { x: 30, y: 60 },
+      { x: -BACK_GAP, y: 60 },
+      { x: -BACK_GAP, y: 200 },
+    ]);
+  });
+  it("takes the right side when the left one is blocked too, and comes in from the top the same way", () => {
+    const blocked = [at("a", 30, 50), at("b", 30, 120), at("c", -40, 40, 30, 40)];
+    expect(borderPiece(blocked, [], "a", true, bounds)[1]).toEqual({ x: 100 + BACK_GAP, y: 60 });
+    expect(borderPiece([at("a", 30, 120), at("b", 30, 50)], [], "a", false, bounds)).toEqual([
+      { x: -BACK_GAP, y: 0 },
+      { x: -BACK_GAP, y: 130 },
+      { x: 30, y: 130 },
+    ]);
   });
 });

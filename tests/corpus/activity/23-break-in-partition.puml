@@ -1,0 +1,14 @@
+@startuml
+start
+while (¿Quedan?) is (sí)
+  partition Tratar {
+    :Leer;
+    if (¿Roto?) then (sí)
+      break
+    endif
+    :Guardar;
+  }
+endwhile (no)
+:Fin;
+stop
+@enduml
