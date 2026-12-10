@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +37,7 @@ import {
   borderPiece,
   branchCorners,
   onAxis,
+  openGutter,
   rowAxis,
   spanBars,
   solid,
@@ -2264,12 +2265,56 @@ describe("onAxis with straight runs (PUML-154)", () => {
     onAxis(broken, placed, routes, "runs");
     expect(centre(placed, "d")).toBe(250);
   });
-  it("leaves an if where it is when its block would overlap a neighbour (19's ¿A?, PUML-158)", () => {
+  // o stands right of the block (b ends at 450), where b would land (450..550): 19's ¿Fallo? (PUML-158, PUML-161)
+  const o = node("o", "action");
+  const blocked = (extra: ReturnType<typeof at>[] = [], nodes: IrNode[] = []) => {
     const { ir, placed, routes } = ifScene(300);
-    const o = node("o", "action");
-    placed.push(at(o, 470, 200, 60, 40));
-    onAxis(doc([...ir.nodes, o], ifEdges), placed, routes, "runs");
+    placed.push(at(o, 470, 200, 60, 40), ...extra);
+    return { ir: doc([...ir.nodes, o, ...nodes], ifEdges), placed, routes };
+  };
+  it("makes room for an if its block's move would land on what stands right of it, then moves it (19's ¿A?, PUML-161)", () => {
+    const { ir, placed, routes } = blocked();
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "d")).toBe(350);
+    // the gutter opens at o: b's new right edge plus a way back's room (2 × BACK_GAP)
+    expect(placed.find((p) => p.node.id === "o")!.x).toBe(550 + 2 * BACK_GAP);
+  });
+  it("leaves an if where it is when an action stands across the gutter (PUML-161)", () => {
+    const q = node("q", "action");
+    const { ir, placed, routes } = blocked([at(q, 440, 0, 60, 30)], [q]);
+    onAxis(ir, placed, routes, "runs");
     expect(centre(placed, "d")).toBe(250);
+    expect(placed.find((p) => p.node.id === "o")!.x).toBe(470);
+  });
+  it("undoes the gutter when the move is still refused once it is made (PUML-161)", () => {
+    // p, left of the gutter, sits where the merge would land
+    const p = node("p", "action");
+    const { ir, placed, routes } = blocked([at(p, 330, 405, 20, 10)], [p]);
+    onAxis(ir, placed, routes, "runs");
+    expect(centre(placed, "d")).toBe(250);
+    expect(placed.find((q) => q.node.id === "o")!.x).toBe(470);
+  });
+});
+
+describe("openGutter (PUML-152, PUML-161)", () => {
+  const n = (id: string, kind: IrNode["kind"]): IrNode => ({ id, kind, label: id });
+  const scene = () => [at(n("a", "action"), 0, 0, 80, 40), at(n("b", "action"), 100, 0, 80, 40, { x: 110, y: 5, w: 20, h: 14 }), at(n("bar", "bar"), 50, 60, 100, 6)];
+  it("moves every node from x0 on right by gap, its label along, and stretches a bar across x0", () => {
+    const placed = scene();
+    expect(openGutter(placed, 100, 30)).toBeDefined();
+    expect(placed.map((p) => [p.x, p.w])).toEqual([[0, 80], [130, 80], [50, 130]]);
+    expect(placed[1].label!.x).toBe(140);
+  });
+  it("refuses, nothing moved, when an action stands across x0", () => {
+    const placed = scene();
+    expect(openGutter(placed, 60, 30)).toBeUndefined();
+    expect(placed.map((p) => [p.x, p.w])).toEqual([[0, 80], [100, 80], [50, 100]]);
+  });
+  it("gives back what puts the nodes and labels as they were", () => {
+    const placed = scene();
+    const before = JSON.stringify(placed);
+    openGutter(placed, 100, 30)!();
+    expect(JSON.stringify(placed)).toBe(before);
   });
 });
 
