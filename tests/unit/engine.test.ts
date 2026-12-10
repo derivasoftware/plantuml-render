@@ -1912,6 +1912,32 @@ describe("spanBars", () => {
     spanBars(doc([...ir.nodes, o], ir.edges), placed, routes);
     expect(JSON.stringify([placed[1], routes.get(1), routes.get(3)])).toBe(before);
   });
+  it("drops the route into a fork straight from its node when the bar already reaches it (PUML-156)", () => {
+    const { placed, routes } = scene();
+    placed[0] = at(s0, 120, 20, 60, 40);
+    routes.set(0, { points: [{ x: 150, y: 60 }, { x: 150, y: 80 }, { x: 200, y: 80 }, { x: 200, y: 100 }] });
+    spanBars(ir, placed, routes);
+    expect(routes.get(0)!.points).toEqual([{ x: 150, y: 60 }, { x: 150, y: 100 }]);
+    expect([placed[1].x, placed[1].x + placed[1].w]).toEqual([88, 312]);
+  });
+  it("keeps the route into a fork, and the bar its width, when its node stands beyond the bar (PUML-156)", () => {
+    const { placed, routes } = scene();
+    placed[0] = at(s0, 400, 20, 60, 40);
+    const into = { points: [{ x: 430, y: 60 }, { x: 430, y: 80 }, { x: 200, y: 80 }, { x: 200, y: 100 }] };
+    routes.set(0, into);
+    spanBars(ir, placed, routes);
+    expect(routes.get(0)).toBe(into);
+    expect([placed[1].x, placed[1].x + placed[1].w]).toEqual([88, 312]);
+  });
+  it("drops the route out of a join straight into its node when the bar already reaches it (PUML-156)", () => {
+    const { placed, routes } = scene();
+    const z: IrNode = { id: "z", kind: "action", label: "z" };
+    const withZ = doc([...ir.nodes, z], [...ir.edges, flow("j", "z")]);
+    placed.push(at(z, 120, 340, 60, 40));
+    routes.set(7, { points: [{ x: 200, y: 286 }, { x: 200, y: 310 }, { x: 150, y: 310 }, { x: 150, y: 340 }] });
+    spanBars(withZ, placed, routes);
+    expect(routes.get(7)!.points).toEqual([{ x: 150, y: 286 }, { x: 150, y: 340 }]);
+  });
 });
 
 describe("solid and portOf (PUML-153)", () => {

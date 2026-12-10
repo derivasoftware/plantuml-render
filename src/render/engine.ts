@@ -1669,7 +1669,10 @@ const BAR_PAD = 12;
  * plus BAR_PAD at each end, and each branch becomes one vertical piece between
  * the bar and its node's centre; a decision's way into a join keeps its own
  * route, the bar reaching its end, and a join reached only that way keeps
- * its bar. The nodes keep their places. Refused, the bar
+ * its bar. The one route on the other side drops straight from (or into)
+ * its node when it meets the node's bottom (or top) where the bar so spanned
+ * already reaches; the bar never widens for it (PUML-156). The nodes keep
+ * their places. Refused, the bar
  * and its routes left as the layout made them, when the widened bar would
  * overlap a node or a new piece would pass through a node or cross a route.
  */
@@ -1685,7 +1688,8 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     const below = outs.length > 1;
     const branches = below ? outs : ins;
     if (branches.length < 2) continue;
-    const others = (below ? ins : outs).map((i) => routes.get(i)!);
+    const otherIds = below ? ins : outs;
+    const others = otherIds.map((i) => routes.get(i)!);
     const ends = branches.map((i) => byId.get(below ? ir.edges[i].to : ir.edges[i].from)!);
     if (ends.some((p) => !p || (below ? p.y < bar.y + bar.h : p.y + p.h > bar.y))) continue;
     // a decision's branch keeps its own route: straightened to the centre it would leave the bottom vertex beside
@@ -1696,7 +1700,19 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
       return below ? pts[0].x : pts[pts.length - 1].x;
     };
     const xs = branches.map((i, k) => (own[k] ? barEnd(i) : cx(ends[k])));
-    const otherXs = others.map((r) => (below ? r.points[r.points.length - 1].x : r.points[0].x));
+    const ownXs = others.map((r) => (below ? r.points[r.points.length - 1].x : r.points[0].x));
+    // the one route on the other side drops straight from (or into) its node when it meets the node on its bottom (or
+    // top) within the bar as its branches span it (PUML-156: 00's ¿Cambió? 'no' into the fork); the bar never widens
+    // for it (17's Seguir, beyond the branches, keeps its jog, as in PlantUML)
+    const lo = Math.min(...xs, ...ownXs) - BAR_PAD;
+    const hi = Math.max(...xs, ...ownXs) + BAR_PAD;
+    const straight = otherIds.map((i) => {
+      const r = routes.get(i)!;
+      const n = byId.get(below ? ir.edges[i].from : ir.edges[i].to);
+      const pe = below ? r.points[0] : r.points[r.points.length - 1];
+      return !!n && r.points.length > 2 && pe.y === (below ? n.y + n.h : n.y) && pe.x > lo && pe.x < hi ? pe : undefined;
+    });
+    const otherXs = ownXs;
     // nothing to straighten: the bar stays as it was
     if (own.every(Boolean)) continue;
     const x0 = Math.min(...xs, ...otherXs) - BAR_PAD;
@@ -1709,6 +1725,13 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
       const points = below ? [{ x, y: bar.y + bar.h }, { x, y: p.y }] : [{ x, y: p.y + p.h }, { x, y: bar.y }];
       const r = routes.get(i)!;
       next.set(i, { ...r, points, label: r.label && { ...r.label, x: x + 6, y: points[0].y + 13 } });
+    });
+    otherIds.forEach((i, k) => {
+      const pe = straight[k];
+      if (!pe) return;
+      const r = routes.get(i)!;
+      const points = below ? [pe, { x: pe.x, y: bar.y }] : [{ x: pe.x, y: bar.y + bar.h }, pe];
+      next.set(i, { ...r, points, label: r.label && { ...r.label, x: pe.x + 6, y: points[0].y + 13 } });
     });
     const wide = { ...bar, x: x0, w: x1 - x0 };
     const fine =
