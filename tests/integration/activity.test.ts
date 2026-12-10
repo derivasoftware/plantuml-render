@@ -746,13 +746,12 @@ describe("a while whose body is a partition (PUML-153)", () => {
         const [a, b] = [r.points[k - 1], r.points[k]];
         expect(segmentCrosses(boxes, a.x, a.y, b.x, b.y, ends), `${e.from}>${e.to} through a node`).toBe(false);
       }
-      // the loop's own routes outside the partition stay outside it
-      if (i === back || e.label === "no")
-        for (let k = 1; k < r.points.length; k++) {
-          const [a, b] = [r.points[k - 1], r.points[k]];
-          const inside = (q: { x: number; y: number }) => q.x > part.x && q.x < part.x + part.w && q.y > part.y && q.y < part.y + part.h;
-          if (e.label === "no") expect(inside(a) || inside(b), `'no' outside ${part.node.label}`).toBe(false);
-        }
+      // the way back (from its port on the border) and 'no' run outside the partition: no point of theirs inside it
+      // (w2:p23 on !93)
+      if (i === back || e.label === "no") {
+        const inside = (q: { x: number; y: number }) => q.x > part.x && q.x < part.x + part.w && q.y > part.y && q.y < part.y + part.h;
+        for (const q of r.points) expect(inside(q), `${i === back ? "way back" : "'no'"} outside ${part.node.label}`).toBe(false);
+      }
     }
   });
 });
