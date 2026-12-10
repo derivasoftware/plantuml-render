@@ -1371,10 +1371,26 @@ describe("joinAtMerges", () => {
     const placed = [action("a", 50), action("b", 190), action("c", 350), merge];
     const routes = new Map([[0, into(50)], [1, into(190)], [2, into(350)]]);
     joinAtMerges(ir(["a", "b", "c"]), placed, routes);
-    expect(routes.get(0)).toEqual({ points: [{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }], head: false });
-    expect(routes.get(1)).toEqual({ points: [{ x: 190, y: 240 }, { x: 190, y: bar }, { x: 200, y: bar }, { x: 200, y: 300 }], head: true });
-    expect(routes.get(2)).toEqual({ points: [{ x: 350, y: 240 }, { x: 350, y: bar }, { x: 200, y: bar }], head: false });
+    expect(routes.get(0)).toEqual({ points: [{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 200, y: bar }], label: undefined, head: false });
+    expect(routes.get(1)).toEqual({ points: [{ x: 190, y: 240 }, { x: 190, y: bar }, { x: 200, y: bar }, { x: 200, y: 300 }], label: undefined, head: true });
+    expect(routes.get(2)).toEqual({ points: [{ x: 350, y: 240 }, { x: 350, y: bar }, { x: 200, y: bar }], label: undefined, head: false });
     expect([...routes.values()].filter((r) => r.head !== false)).toHaveLength(1);
+  });
+
+  it("lets a carrier a few pixels off the diamond's middle go straight in, the bar ending under it", () => {
+    const routes = new Map([[0, into(50)], [1, into(197)]]);
+    joinAtMerges(ir(["a", "b"]), [action("a", 50), action("b", 197), merge], routes);
+    expect(routes.get(1)?.points).toEqual([{ x: 197, y: 240 }, { x: 197, y: bar }, { x: 197, y: 300 }]);
+    expect(routes.get(0)?.points).toEqual([{ x: 50, y: 240 }, { x: 50, y: bar }, { x: 197, y: bar }]);
+  });
+
+  it("moves a joined branch's label beside its new way down, keeping its size", () => {
+    const routes = new Map([
+      [0, { ...into(50), label: { x: 150, y: 265, w: 20, h: 14 } }],
+      [1, into(350)],
+    ]);
+    joinAtMerges(ir(["a", "c"]), [action("a", 50), action("c", 350), merge], routes);
+    expect(routes.get(0)?.label).toEqual({ x: 56, y: 253, w: 20, h: 14 });
   });
 
   it("leaves a merge with one branch, and a branch whose way down would cross a node, as they were", () => {

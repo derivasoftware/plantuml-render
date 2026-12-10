@@ -748,6 +748,8 @@ export async function layout(ir: RenderIr): Promise<{ placed: Placed[]; routes: 
 export const JOIN_GAP = 18;
 /** The least a branch drops from its node before it meets the bar. */
 const JOIN_DROP = 8;
+/** How far off the diamond's middle the carrier may run and still go straight in. */
+const JOIN_SNAP = 4;
 
 /**
  * Branches that rejoin at a merge diamond meet on a bar first (PUML-140).
@@ -791,11 +793,17 @@ export function joinAtMerges(ir: RenderIr, placed: Placed[], routes: Map<number,
     });
     if (joined.length < 2) continue;
     const carrier = joined.reduce((a, b) => (Math.abs(b.start.x - cx) < Math.abs(a.start.x - cx) ? b : a));
+    // a carrier a few pixels off the diamond's middle goes straight down: the arrow lands beside the corner, no jog
+    // (w2:pC on !77)
+    const ax = Math.abs(carrier.start.x - cx) <= JOIN_SNAP ? carrier.start.x : cx;
     for (const j of joined) {
       const down = { x: j.start.x, y: bar };
-      const points = j.start.x === cx ? [j.start, down] : [j.start, down, { x: cx, y: bar }];
-      if (j === carrier) points.push({ x: cx, y: top });
-      routes.set(j.index, { ...j.route, points, head: j === carrier });
+      const points = j.start.x === ax ? [j.start, down] : [j.start, down, { x: ax, y: bar }];
+      if (j === carrier) points.push({ x: ax, y: top });
+      // a label goes with the new way down, beside its start, as a straight flow's is (w2:p23 on !77)
+      const old = j.route.label;
+      const label = old ? { x: j.start.x + 6, y: j.start.y + 13, w: old.w, h: old.h } : undefined;
+      routes.set(j.index, { ...j.route, points, label, head: j === carrier });
     }
   }
 }
