@@ -66,6 +66,12 @@ namespace render.engine {
   class exitRoutes <<function>> {
     + exitRoutes()
   }
+  class breaks <<function>> {
+    + breaks()
+  }
+  class breakSide <<function>> {
+    + breakSide()
+  }
   class loopRoutes <<function>> {
     + loopRoutes()
   }

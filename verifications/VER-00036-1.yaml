@@ -42,4 +42,6 @@ verification:
     - tests/integration/activity.test.ts::sits with Fin del cruce under the middle of the row's branches, crossing nothing (02)
     - tests/integration/activity.test.ts::sits with Fin del cruce under the middle of the row's branches, crossing nothing, inside a partition (22)
     - tests/integration/activity.test.ts::brings 19's ¿A? and its merge under ¿Más?, the other fork branch right of the loop's way back, crossing nothing
+    - tests/integration/activity.test.ts::takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a repeat (08)
+    - tests/integration/activity.test.ts::takes the break out of the bottom vertex and the other branch out of the right corner, crossing nothing, in a while's partition (23)
   status: DRAFT

@@ -793,6 +793,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     if ((a ?? e.from) === (b ?? e.to)) return []; // a partition's own node to the partition: nothing to cross
     return [i];
   });
+  const broke = breaks(ir);
   // each crossing edge's piece inside its partition, in the partition's own drawing (`${index}:from|to`)
   const pieces = new Map<string, { x: number; y: number }[]>();
   const boxes = new Map<string, FixedBox>();
@@ -817,12 +818,31 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const bounds = xs.length
       ? { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
       : { left: 0, right: 0, top: 0, bottom: 0 };
+    // a break out of the partition takes its decision's bottom vertex: the decision's other branch inside goes out
+    // of the right corner first, when that crosses nothing (PUML-162)
+    for (const i of outer) {
+      if (!broke.has(i) || holder(ir.edges[i].from) !== p.id) continue;
+      const s = sub.placed.find((q) => q.node.id === ir.edges[i].from);
+      const own = edges.flatMap((j, k) => (ir.edges[j].from === ir.edges[i].from && ir.edges[j].kind === "flow" ? [k] : []));
+      if (!s || own.length !== 1 || !sub.routes.has(own[0])) continue;
+      const u = sub.placed.find((q) => q.node.id === ir.edges[edges[own[0]]].to);
+      const r = sub.routes.get(own[0])!;
+      if (!u || r.points[0].y !== s.y + s.h) continue;
+      const side = breakSide(s, u);
+      const rest = [...sub.routes].filter(([k]) => k !== own[0]).map(([, o]) => o.points);
+      const fits = side.every((pt, k) => k === 0 || !segmentCrosses(sub.placed.filter((q) => q.node.kind !== "container"), side[k - 1].x, side[k - 1].y, pt.x, pt.y, [s, u])) && !rest.some((o) => routesCross(side, o));
+      if (!fits) continue;
+      const l = ir.edges[edges[own[0]]].label;
+      const w = (l?.length ?? 0) * LABEL_CHAR_W;
+      sub.routes.set(own[0], { ...r, points: side, label: l ? { x: side[0].x + 4, y: side[0].y - 4, w, h: LABEL_H } : undefined });
+      for (const pt of side) xs.push(pt.x);
+    }
     const innerRoutes = [...sub.routes.values()].map((r) => r.points);
     for (const i of outer) {
       const e = ir.edges[i];
       for (const [end, id] of [["from", e.from], ["to", e.to]] as const) {
         if (holder(id) !== p.id) continue;
-        const piece = borderPiece(sub.placed, innerRoutes, id, end === "from", bounds);
+        const piece = borderPiece(sub.placed, innerRoutes, id, end === "from", bounds, end === "from" && broke.has(i));
         pieces.set(`${i}:${end}`, piece);
         for (const pt of piece) xs.push(pt.x);
       }
@@ -898,7 +918,8 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     if (e.label && head.length > 2) {
       const first = points[0];
       const w = e.label.length * LABEL_CHAR_W;
-      label = { x: first.x + (points[1].x < first.x ? -4 - w : 4), y: first.y - 4, w, h: LABEL_H };
+      // (a break's drop from the bottom vertex: beside the drop, PUML-162)
+      label = points[1].x === first.x ? { x: first.x + 6, y: first.y + 13, w, h: LABEL_H } : { x: first.x + (points[1].x < first.x ? -4 - w : 4), y: first.y - 4, w, h: LABEL_H };
     }
     routes.set(i, { ...r, points, label });
   });
@@ -919,13 +940,15 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
  * channel just outside the drawing and along it, on the left as a loop's
  * exits go (PUML-144), on the right when the left one is blocked too. A
  * break inside a partition left from the middle of it straight through what
- * follows (PUML-147). */
+ * follows (PUML-147). A break (`fromBottom`) that can't go straight leaves its
+ * decision's bottom vertex, a short drop, then the left channel (PUML-162). */
 export function borderPiece(
   placed: Placed[],
   routes: { x: number; y: number }[][],
   id: string,
   leaving: boolean,
   bounds: { left: number; right: number; top: number; bottom: number },
+  fromBottom = false,
 ): { x: number; y: number }[] {
   const q = placed.find((p) => p.node.id === id)!;
   // the node itself and the partitions around it are not in the way
@@ -938,6 +961,9 @@ export function borderPiece(
   if (clear(straight)) return straight;
   const my = Math.round(q.y + q.h / 2);
   const side = (x: number, channel: number) => (leaving ? [{ x, y: my }, { x: channel, y: my }, { x: channel, y: bounds.bottom }] : [{ x: channel, y: bounds.top }, { x: channel, y: my }, { x, y: my }]);
+  // a break: its decision's bottom vertex, a short drop, then the left channel (PUML-162)
+  const drop = [{ x: cx, y: q.y + q.h }, { x: cx, y: q.y + q.h + JOIN_DROP }, { x: bounds.left - BACK_GAP, y: q.y + q.h + JOIN_DROP }, { x: bounds.left - BACK_GAP, y: bounds.bottom }];
+  if (leaving && fromBottom && clear(drop)) return drop;
   const left = side(q.x, bounds.left - BACK_GAP);
   if (clear(left)) return left;
   const right = side(q.x + q.w, bounds.right + BACK_GAP);
@@ -1207,9 +1233,13 @@ export function loopExits(ir: RenderIr): { back: number; own: Set<string>; exits
     const own = loopNodes(ir, back);
     const last = order.get(edge.from)!;
     // a repeat's condition is the way back's source, or (a backward repeat) leads straight to it: its exit goes
-    // straight down; a while's decision is the way back's target and leaves down the left
+    // straight down; a while's decision is the way back's target and leaves down the left. Only a repeat has a
+    // backward action: in a while (its way back into its own decision), a break's decision whose other branch is
+    // the body's last node is no condition (PUML-162)
+    const head = ir.nodes[order.get(edge.to)!];
+    const repeat = !(head?.kind === "decision" && head.classifier !== "merge");
     const condition = (id: string) =>
-      id !== edge.to && (id === edge.from || ir.edges.some((e, i) => i !== back && e.kind === "flow" && e.from === id && e.to === edge.from));
+      id !== edge.to && (id === edge.from || (repeat && ir.edges.some((e, i) => i !== back && e.kind === "flow" && e.from === id && e.to === edge.from)));
     const exits = ir.edges.flatMap((e, i) =>
       e.kind === "flow" && own.has(e.from) && !condition(e.from) && !own.has(e.to) && order.get(e.to)! > last ? [i] : [],
     );
@@ -1230,20 +1260,49 @@ export function exitHints(ir: RenderIr): IrEdge[] {
   });
 }
 
+/** The breaks: a loop's exits from a decision other than the loop's own (a while's test, a repeat's condition). */
+export function breaks(ir: RenderIr): Set<number> {
+  return new Set(
+    loopExits(ir).flatMap(({ back, exits }) => {
+      const way = ir.edges[back];
+      return exits.filter((i) => {
+        const from = ir.edges[i].from;
+        return from !== way.to && from !== way.from && ir.nodes.some((n) => n.id === from && n.kind === "decision");
+      });
+    }),
+  );
+}
+
+/** A break's decision's other branch, as PlantUML draws it once the break takes the bottom vertex (PUML-162): out
+ * of the right corner, right, down half way to its node, back over it and down into its top. Half a BACK_GAP out,
+ * inside the channel a loop's way back takes on that side. */
+export function breakSide(s: Placed, u: Placed): { x: number; y: number }[] {
+  const cy = Math.round(s.y + s.h / 2);
+  const rx = s.x + s.w + BACK_GAP / 2;
+  const ux = Math.round(u.x + u.w / 2);
+  const ym = Math.round((s.y + s.h + u.y) / 2);
+  return [{ x: s.x + s.w, y: cy }, { x: rx, y: cy }, { x: rx, y: ym }, { x: ux, y: ym }, { x: ux, y: u.y }];
+}
+
 /**
  * A loop's exits leave down its left (PUML-144), as PlantUML draws them:
  * from their decision's left corner (a box's bottom, then a short drop), left
  * to a channel just outside the loop's own nodes, down to JOIN_GAP above
  * their target and into its top middle. That leaves the loop's right to its
- * way back. An exit that would cross a node or another edge's route keeps its
- * route; one into a merge ends level and then down, so the merge's bar
- * takes it (PUML-143). Its label sits beside its first point (PUML-133's rule).
+ * way back. A break leaves its decision's bottom vertex instead, a short
+ * drop, then left, its decision's other branch out of the right corner
+ * (breakSide), as PlantUML draws both (PUML-162). An exit that would cross a
+ * node or another edge's route keeps its route, and a break its decision's
+ * other branch with it; one into a merge ends level and then down, so the
+ * merge's bar takes it (PUML-143). Its label sits beside its first point
+ * (PUML-133's rule), a break's beside its drop.
  */
 export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, skip: Set<number> = new Set()): void {
   const byId = new Map(placed.map((p) => [p.node.id, p]));
   const leaves = solid(placed);
   const done = new Set<number>();
   const taken: { x: number; y0: number; y1: number }[] = [];
+  const broke = breaks(ir);
   for (const { back, own, exits } of loopExits(ir)) {
     if (skip.has(back)) continue;
     const ownPlaced = leaves.filter((p) => own.has(p.node.id));
@@ -1255,8 +1314,9 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
       const t = byId.get(edge.to);
       if (!s || !t || !routes.has(index)) continue;
       const px = portOf(s, routes.get(index)) ?? Math.round(s.x + s.w / 2);
+      const broken = broke.has(index);
       const start =
-        s.node.kind === "decision"
+        s.node.kind === "decision" && !broken
           ? [{ x: s.x, y: Math.round(s.y + s.h / 2) }]
           : [{ x: px, y: s.y + s.h }, { x: px, y: s.y + s.h + JOIN_DROP }];
       const y0 = start[start.length - 1].y;
@@ -1266,17 +1326,34 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
       const x = Math.min(s.x, ...ownPlaced.map((p) => p.x), ...inner) - BACK_GAP;
       const tx = Math.round(t.x + t.w / 2);
       const points = [...start, { x, y: y0 }, { x, y: y1 }, { x: tx, y: y1 }, { x: tx, y: t.y }];
+      // a break's decision: its other branch out of the right corner, right, down half way, back and into its node
+      const rest = broken ? ir.edges.map((e, i) => ({ e, i })).filter(({ e, i }) => e.kind === "flow" && e.from === s.node.id && i !== index && routes.has(i)) : [];
+      if (broken && rest.length !== 1) continue;
+      const other = rest[0];
+      const u = other && byId.get(other.e.to);
+      if (other && !u) continue;
+      const side = u ? breakSide(s, u) : [];
       // other ways into the same merge meet this one on its bar (joinAtMerges), not across it
       const joins = (i: number) => classifierOf(t.node) === "merge" && ir.edges[i].to === edge.to;
-      const others = [...routes].filter(([i]) => i !== index && !joins(i)).map(([, r]) => r.points);
-      const clear =
-        points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t])) &&
-        !others.some((r) => routesCross(points, r));
+      // (the loop's way back is drawn again after its exits, round them: it doesn't refuse a break's side branch)
+      const others = [...routes].filter(([i]) => i !== index && i !== other?.i && !joins(i) && !(broken && i === back)).map(([, r]) => r.points);
+      const fits = (pts: { x: number; y: number }[], ends: Placed[]) =>
+        pts.every((p, i) => i === 0 || !segmentCrosses(leaves, pts[i - 1].x, pts[i - 1].y, p.x, p.y, ends)) && !others.some((r) => routesCross(pts, r));
+      const clear = fits(points, [s, t]) && (!u || (fits(side, [s, u]) && !routesCross(points, side)));
       if (!clear) continue;
       taken.push({ x, y0, y1 });
       const w = (edge.label?.length ?? 0) * LABEL_CHAR_W;
-      const label = edge.label ? { x: points[0].x - 4 - w, y: points[0].y - 4, w, h: LABEL_H } : undefined;
+      const label = !edge.label
+        ? undefined
+        : broken
+          ? { x: points[0].x + 6, y: points[0].y + 13, w, h: LABEL_H }
+          : { x: points[0].x - 4 - w, y: points[0].y - 4, w, h: LABEL_H };
       routes.set(index, { ...routes.get(index)!, points, label });
+      if (other && u) {
+        const r = routes.get(other.i)!;
+        const ow = (other.e.label?.length ?? 0) * LABEL_CHAR_W;
+        routes.set(other.i, { ...r, points: side, label: other.e.label ? { x: side[0].x + 4, y: side[0].y - 4, w: ow, h: LABEL_H } : undefined });
+      }
     }
   }
 }
