@@ -1094,7 +1094,7 @@ const BACK_STEP = 10;
 export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
   if (!ir.nodes.some((n) => n.kind === "decision")) return;
   const byId = new Map(placed.map((p) => [p.node.id, p]));
-  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const leaves = solid(placed);
   const backs = ir.edges
     .map((edge, index) => ({ edge, index, s: byId.get(edge.from), t: byId.get(edge.to) }))
     .filter((b): b is { edge: IrEdge; index: number; s: Placed; t: Placed } => b.edge.kind === "flow" && !!b.s && !!b.t && routes.has(b.index) && b.t.y + b.t.h <= b.s.y)
@@ -1128,10 +1128,11 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
     // else up a channel on the right; when the right is taken by something else, on the left
     for (const dir of [1, -1]) {
       const edgeOf = (p: Placed) => (dir > 0 ? p.x + p.w : p.x);
+      const px = portOf(s, routes.get(index)) ?? sx;
       const start =
         s.node.kind === "decision"
           ? [{ x: edgeOf(s), y: Math.round(s.y + s.h / 2) }]
-          : [{ x: sx, y: s.y + s.h }, { x: sx, y: s.y + s.h + JOIN_DROP }];
+          : [{ x: px, y: s.y + s.h }, { x: px, y: s.y + s.h + JOIN_DROP }];
       const y0 = start[start.length - 1].y;
       const into = { x: edgeOf(t), y: ty };
       const far = (...xs: number[]) => (dir > 0 ? Math.max(...xs) : Math.min(...xs));
@@ -1147,6 +1148,19 @@ export function loopBackRoutes(ir: RenderIr, placed: Placed[], routes: Map<numbe
       break;
     }
   }
+}
+
+/** The boxes a route must go round at one level: its nodes, and a container laid out as one box there (a
+ * partition at its parent's level, its contents drawn apart, PUML-153). */
+export function solid(placed: Placed[]): Placed[] {
+  const parents = new Set(placed.map((p) => p.node.parent).filter(Boolean));
+  return placed.filter((p) => p.node.kind !== "container" || !parents.has(p.node.id));
+}
+
+/** Where a route leaves a box laid out as one (a partition's port on its bottom), when it does: else nothing. */
+export function portOf(s: Placed, r: Route | undefined): number | undefined {
+  const first = r?.points[0];
+  return s.node.kind === "container" && first && first.y === s.y + s.h ? first.x : undefined;
 }
 
 /** A loop's own nodes: those on a path from its way back's target to its source that does not take the way back
@@ -1220,7 +1234,7 @@ export function exitHints(ir: RenderIr): IrEdge[] {
  */
 export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, skip: Set<number> = new Set()): void {
   const byId = new Map(placed.map((p) => [p.node.id, p]));
-  const leaves = placed.filter((p) => p.node.kind !== "container");
+  const leaves = solid(placed);
   const done = new Set<number>();
   const taken: { x: number; y0: number; y1: number }[] = [];
   for (const { back, own, exits } of loopExits(ir)) {
@@ -1233,10 +1247,11 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
       const s = byId.get(edge.from);
       const t = byId.get(edge.to);
       if (!s || !t || !routes.has(index)) continue;
+      const px = portOf(s, routes.get(index)) ?? Math.round(s.x + s.w / 2);
       const start =
         s.node.kind === "decision"
           ? [{ x: s.x, y: Math.round(s.y + s.h / 2) }]
-          : [{ x: Math.round(s.x + s.w / 2), y: s.y + s.h }, { x: Math.round(s.x + s.w / 2), y: s.y + s.h + JOIN_DROP }];
+          : [{ x: px, y: s.y + s.h }, { x: px, y: s.y + s.h + JOIN_DROP }];
       const y0 = start[start.length - 1].y;
       const y1 = t.y - JOIN_GAP;
       if (y1 <= y0) continue;
@@ -1244,7 +1259,9 @@ export function exitRoutes(ir: RenderIr, placed: Placed[], routes: Map<number, R
       const x = Math.min(s.x, ...ownPlaced.map((p) => p.x), ...inner) - BACK_GAP;
       const tx = Math.round(t.x + t.w / 2);
       const points = [...start, { x, y: y0 }, { x, y: y1 }, { x: tx, y: y1 }, { x: tx, y: t.y }];
-      const others = [...routes].filter(([i]) => i !== index).map(([, r]) => r.points);
+      // other ways into the same merge meet this one on its bar (joinAtMerges), not across it
+      const joins = (i: number) => classifierOf(t.node) === "merge" && ir.edges[i].to === edge.to;
+      const others = [...routes].filter(([i]) => i !== index && !joins(i)).map(([, r]) => r.points);
       const clear =
         points.every((p, i) => i === 0 || !segmentCrosses(leaves, points[i - 1].x, points[i - 1].y, p.x, p.y, [s, t])) &&
         !others.some((r) => routesCross(points, r));
