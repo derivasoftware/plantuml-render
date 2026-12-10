@@ -67,7 +67,8 @@ export function stateToIr(root: Node): RenderIr {
     const key = `${level ?? ""}\u0000${kind}`;
     const made = terminals.get(key);
     if (made) return made;
-    const id = `${level ? `${level}.` : ""}\u0000${kind}`;
+    // "[*]" is the token itself, never a state's name, and unlike a control character it is allowed in XML (PUML-137)
+    const id = `${level ? `${level}.` : ""}[*]${kind}`;
     terminals.set(key, id);
     push({ id, kind, label: "", ...(level ? { parent: level } : {}) });
     return id;
