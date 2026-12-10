@@ -763,6 +763,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     for (const i of [...out.routes.keys()]) if (i >= level.edges.length) out.routes.delete(i);
     loopRoutes(level, out.placed, out.routes);
     onAxis(level, out.placed, out.routes);
+    spanBars(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
     return out;
   };
@@ -1328,23 +1329,38 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
   const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
   const back = (e: IrEdge) => (order.get(e.to) ?? 0) <= (order.get(e.from) ?? 0);
   const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.kind === "flow");
-  const outOf = (id: string) => flows.filter(({ e }) => e.from === id && !back(e));
-  const inTo = (id: string) => flows.filter(({ e }) => e.to === id && !back(e));
-  /** The nodes a flow from this one reaches going forward. */
+  // forward flows by node, built once (w2:p23 on !91)
+  const fwdOut = new Map<string, { e: IrEdge; i: number }[]>();
+  const fwdIn = new Map<string, { e: IrEdge; i: number }[]>();
+  const from = new Map<string, { e: IrEdge; i: number }[]>();
+  for (const f of flows) {
+    from.set(f.e.from, [...(from.get(f.e.from) ?? []), f]);
+    if (back(f.e)) continue;
+    fwdOut.set(f.e.from, [...(fwdOut.get(f.e.from) ?? []), f]);
+    fwdIn.set(f.e.to, [...(fwdIn.get(f.e.to) ?? []), f]);
+  }
+  const outOf = (id: string) => fwdOut.get(id) ?? [];
+  const inTo = (id: string) => fwdIn.get(id) ?? [];
+  /** The nodes a flow from this one reaches going forward, each worked out once. */
+  const reached = new Map<string, Set<string>>();
   const reach = (id: string) => {
-    const seen = new Set<string>();
+    let seen = reached.get(id);
+    if (seen) return seen;
+    seen = new Set<string>();
     const todo = [id];
     while (todo.length) for (const { e } of outOf(todo.pop()!)) if (!seen.has(e.to)) seen.add(e.to), todo.push(e.to);
+    reached.set(id, seen);
     return seen;
   };
+  const backTouches = new Set(flows.filter(({ e }) => back(e)).flatMap(({ e }) => [e.from, e.to]));
   const loops = loopExits(ir);
   // an elseif row's merge sits under the middle of its row, not under its first decision (PUML-131)
   const inRow = new Set(ir.nodes.flatMap((n) => [n.beside, n.before].filter((x): x is string => !!x).concat(n.beside || n.before ? [n.id] : [])));
   const heads: { d: string; head: string }[] = [];
   for (const d of [...ir.nodes].reverse()) {
     if (d.kind !== "decision" || d.classifier === "merge" || inRow.has(d.id)) continue;
-    const ways = flows.filter(({ e }) => e.from === d.id);
-    const loop = flows.some(({ e }) => (e.from === d.id || e.to === d.id) && back(e));
+    const ways = from.get(d.id) ?? [];
+    const loop = backTouches.has(d.id);
     if (loop) {
       // a loop's decision: the node its exit leads to (the one outside the loop)
       const own = new Set(loops.filter((l) => l.own.has(d.id)).flatMap((l) => [...l.own]));
@@ -1459,6 +1475,71 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     });
     if (through) continue;
     for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
+    for (const [i, r] of next) routes.set(i, r);
+  }
+}
+
+/** How far a spanning bar reaches past its outermost branch (PUML-150). */
+const BAR_PAD = 12;
+
+/**
+ * A fork, join or split bar spans its branches, each dropping straight (PUML-150).
+ *
+ * Every bar is laid out 120 px wide, narrower than its branches, so the outer
+ * ones left from its ends and kinked sideways to their node. PlantUML
+ * stretches the bar across them. For each bar with two or more branches on
+ * one side (below a fork or split, above a join), the bar widens to span the
+ * centres of its branch nodes and the end of its one route on the other side,
+ * plus BAR_PAD at each end, and each branch becomes one vertical piece between
+ * the bar and its node's centre; a decision's way into a join keeps its own
+ * route, the bar reaching its end, and a join reached only that way keeps
+ * its bar. The nodes keep their places. Refused, the bar
+ * and its routes left as the layout made them, when the widened bar would
+ * overlap a node or a new piece would pass through a node or cross a route.
+ */
+export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  for (const bar of placed) {
+    if (bar.node.kind !== "bar") continue;
+    const cx = (p: Placed) => Math.round(p.x + p.w / 2);
+    const outs = ir.edges.flatMap((e, i) => (e.kind === "flow" && e.from === bar.node.id && routes.has(i) ? [i] : []));
+    const ins = ir.edges.flatMap((e, i) => (e.kind === "flow" && e.to === bar.node.id && routes.has(i) ? [i] : []));
+    // the side with the branches: below a fork or split, above a join (whichever has more than one)
+    const below = outs.length > 1;
+    const branches = below ? outs : ins;
+    if (branches.length < 2) continue;
+    const others = (below ? ins : outs).map((i) => routes.get(i)!);
+    const ends = branches.map((i) => byId.get(below ? ir.edges[i].to : ir.edges[i].from)!);
+    if (ends.some((p) => !p || (below ? p.y < bar.y + bar.h : p.y + p.h > bar.y))) continue;
+    // a decision's branch keeps its own route: straightened to the centre it would leave the bottom vertex beside
+    // the decision's other branch (19's ¿Más? 'no' beside 'sí', w2:p23 on !92); the bar only reaches its end
+    const own = branches.map((_, k) => !below && ends[k].node.kind === "decision");
+    const barEnd = (i: number) => {
+      const pts = routes.get(i)!.points;
+      return below ? pts[0].x : pts[pts.length - 1].x;
+    };
+    const xs = branches.map((i, k) => (own[k] ? barEnd(i) : cx(ends[k])));
+    const otherXs = others.map((r) => (below ? r.points[r.points.length - 1].x : r.points[0].x));
+    // nothing to straighten: the bar stays as it was
+    if (own.every(Boolean)) continue;
+    const x0 = Math.min(...xs, ...otherXs) - BAR_PAD;
+    const x1 = Math.max(...xs, ...otherXs) + BAR_PAD;
+    const next = new Map<number, Route>();
+    branches.forEach((i, k) => {
+      if (own[k]) return;
+      const p = ends[k];
+      const x = xs[k];
+      const points = below ? [{ x, y: bar.y + bar.h }, { x, y: p.y }] : [{ x, y: p.y + p.h }, { x, y: bar.y }];
+      const r = routes.get(i)!;
+      next.set(i, { ...r, points, label: r.label && { ...r.label, x: x + 6, y: points[0].y + 13 } });
+    });
+    const wide = { ...bar, x: x0, w: x1 - x0 };
+    const fine =
+      !leaves.some((o) => o !== bar && !ends.includes(o) && o.x < wide.x + wide.w && wide.x < o.x + o.w && o.y < wide.y + wide.h && wide.y < o.y + o.h) &&
+      [...next].every(([i, r]) => !segmentCrosses(leaves, r.points[0].x, r.points[0].y, r.points[1].x, r.points[1].y, [bar, ...ends]) && ![...routes].some(([j, o]) => j !== i && !next.has(j) && routesCross(r.points, o.points)));
+    if (!fine) continue;
+    Object.assign(bar, { x: wide.x, w: wide.w });
     for (const [i, r] of next) routes.set(i, r);
   }
 }
