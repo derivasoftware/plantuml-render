@@ -1491,7 +1491,9 @@ const BAR_PAD = 12;
  * one side (below a fork or split, above a join), the bar widens to span the
  * centres of its branch nodes and the end of its one route on the other side,
  * plus BAR_PAD at each end, and each branch becomes one vertical piece between
- * the bar and its node's centre. The nodes keep their places. Refused, the bar
+ * the bar and its node's centre; a decision's way into a join keeps its own
+ * route, the bar reaching its end, and a join reached only that way keeps
+ * its bar. The nodes keep their places. Refused, the bar
  * and its routes left as the layout made them, when the widened bar would
  * overlap a node or a new piece would pass through a node or cross a route.
  */
@@ -1510,12 +1512,22 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     const others = (below ? ins : outs).map((i) => routes.get(i)!);
     const ends = branches.map((i) => byId.get(below ? ir.edges[i].to : ir.edges[i].from)!);
     if (ends.some((p) => !p || (below ? p.y < bar.y + bar.h : p.y + p.h > bar.y))) continue;
-    const xs = ends.map(cx);
+    // a decision's branch keeps its own route: straightened to the centre it would leave the bottom vertex beside
+    // the decision's other branch (19's ¿Más? 'no' beside 'sí', w2:p23 on !92); the bar only reaches its end
+    const own = branches.map((_, k) => !below && ends[k].node.kind === "decision");
+    const barEnd = (i: number) => {
+      const pts = routes.get(i)!.points;
+      return below ? pts[0].x : pts[pts.length - 1].x;
+    };
+    const xs = branches.map((i, k) => (own[k] ? barEnd(i) : cx(ends[k])));
     const otherXs = others.map((r) => (below ? r.points[r.points.length - 1].x : r.points[0].x));
+    // nothing to straighten: the bar stays as it was
+    if (own.every(Boolean)) continue;
     const x0 = Math.min(...xs, ...otherXs) - BAR_PAD;
     const x1 = Math.max(...xs, ...otherXs) + BAR_PAD;
     const next = new Map<number, Route>();
     branches.forEach((i, k) => {
+      if (own[k]) return;
       const p = ends[k];
       const x = xs[k];
       const points = below ? [{ x, y: bar.y + bar.h }, { x, y: p.y }] : [{ x, y: p.y + p.h }, { x, y: bar.y }];

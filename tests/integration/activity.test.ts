@@ -699,3 +699,19 @@ describe("a fork's or a split's bars (PUML-150)", () => {
     }
   });
 });
+
+describe("a join reached from a loop's decision (w2:p23 on !92)", () => {
+  it("keeps the decision's exit out of its own side, not beside its other branch", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "19-nested.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const more = ir.nodes.find((n) => n.label === "¿Más?")!;
+    const p = at(more.id);
+    const start = (label: string) => routes.get(ir.edges.findIndex((e) => e.from === more.id && e.label === label))!.points[0];
+    const [yes, no] = [start("sí"), start("no")];
+    // the exit to the join is not pulled to the diamond's middle, and leaves its own room for the two labels
+    expect(no.x, "'no' not pulled under the decision's centre").not.toBe(p.x + p.w / 2);
+    expect(Math.abs(no.x - yes.x), "'sí' and 'no' apart").toBeGreaterThanOrEqual(40);
+  });
+});

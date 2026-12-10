@@ -1882,6 +1882,24 @@ describe("spanBars", () => {
     // the one route into the fork keeps its way
     expect(routes.get(0)!.points).toEqual([{ x: 200, y: 60 }, { x: 200, y: 100 }]);
   });
+  it("keeps a decision's branch on its own route, the bar reaching its end", () => {
+    const { placed, routes } = scene();
+    const dc: IrNode = { ...c, kind: "decision" };
+    const withD = doc(ir.nodes.map((n) => (n.id === "c" ? dc : n)), ir.edges);
+    placed[4] = at(dc, 270, 160, 60, 40);
+    const exit = routes.get(6)!;
+    spanBars(withD, placed, routes);
+    expect(routes.get(6)).toBe(exit);
+    expect([placed[5].x, placed[5].x + placed[5].w]).toEqual([88, 252]);
+    expect(routes.get(4)!.points).toEqual([{ x: 100, y: 200 }, { x: 100, y: 280 }]);
+  });
+  it("drops a fork's branch straight onto a decision's top vertex", () => {
+    const { placed, routes } = scene();
+    const da: IrNode = { ...a, kind: "decision" };
+    placed[2] = at(da, 70, 160, 60, 40);
+    spanBars(doc(ir.nodes.map((n) => (n.id === "a" ? da : n)), ir.edges), placed, routes);
+    expect(routes.get(1)!.points).toEqual([{ x: 100, y: 106 }, { x: 100, y: 160 }]);
+  });
   it("leaves a bar as it was when widening it would overlap a node", () => {
     const { placed, routes } = scene();
     const o: IrNode = { id: "o", kind: "action", label: "o" };
