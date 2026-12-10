@@ -642,3 +642,29 @@ describe("an if with no else (PUML-148, w2:pC and code-f3 on !90)", () => {
     expect(Math.abs(guardar.x + guardar.w / 2 - (p.x + p.w / 2)), "Guardar on the decision's axis").toBeLessThanOrEqual(2);
   });
 });
+
+describe("the merge and what follows on the decision's axis (PUML-149)", () => {
+  it("centres an if's merge, or what follows a while, under its decision, crossing nothing", async () => {
+    const cases: [string, (ir: RenderIr) => [string, string]][] = [
+      ["01-if-else", (ir) => [ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!.id, ir.nodes.find((n) => n.classifier === "merge")!.id]],
+      ["03-if-no-else", (ir) => [ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!.id, ir.nodes.find((n) => n.classifier === "merge")!.id]],
+      ["09-while", (ir) => [ir.nodes.find((n) => n.kind === "decision")!.id, ir.nodes.find((n) => n.label === "Informar")!.id]],
+      ["10-while-nested-if", (ir) => [ir.nodes.find((n) => n.kind === "decision")!.id, ir.nodes.find((n) => n.label === "Cerrar")!.id]],
+    ];
+    for (const [name, pick] of cases) {
+      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const ir = await pumlToIr(SRC);
+      const { placed, routes } = await flowLayout(ir);
+      const at = (id: string) => placed.find((q) => q.node.id === id)!;
+      const [d, n] = pick(ir).map(at);
+      expect(Math.abs(n.x + n.w / 2 - (d.x + d.w / 2)), `${name}: ${n.node.label || "merge"} under ${d.node.label}`).toBeLessThanOrEqual(2);
+      const leaves = placed.filter((q) => q.node.kind !== "container");
+      for (const [i, r] of routes) {
+        const e = ir.edges[i];
+        const ends = [at(e.from), at(e.to)].filter(Boolean);
+        for (let k = 1; k < r.points.length; k++)
+          expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, ends), `${name}: ${e.from}>${e.to} through a node`).toBe(false);
+      }
+    }
+  });
+});
