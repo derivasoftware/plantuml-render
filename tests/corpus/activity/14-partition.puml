@@ -1,8 +1,8 @@
 @startuml
 start
 partition Preparación {
-:Leer;
-:Validar;
+  :Leer;
+  :Validar;
 }
 partition "Publicación" {
   :Publicar;
