@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +37,7 @@ import {
   borderPiece,
   branchCorners,
   onAxis,
+  cornerLevel,
   openGutter,
   breaks,
   breakSide,
@@ -2082,6 +2083,51 @@ describe("a break out of its decision's bottom vertex (PUML-162)", () => {
     expect(borderPiece(placed, [], "k", true, bounds, true)).toEqual([{ x: 150, y: 40 }, { x: 150, y: 48 }, { x: 90 - BACK_GAP, y: 48 }, { x: 90 - BACK_GAP, y: 120 }]);
     // not a break: out of the side, as before
     expect(borderPiece(placed, [], "k", true, bounds)[0]).toEqual({ x: 100, y: 20 });
+  });
+});
+
+describe("cornerLevel (PUML-164)", () => {
+  // a decision d (x 100..200, its corners at y 20) and its branch into u below, out of a corner, level past u's
+  // centre, down, and back in a jog
+  const d: IrNode = { id: "d", kind: "decision", label: "d?" };
+  const u: IrNode = { id: "u", kind: "action", label: "u" };
+  const o: IrNode = { id: "o", kind: "action", label: "o" };
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const right = () => ({
+    placed: [at(d, 100, 0, 100, 40), at(u, 230, 100, 60, 30)],
+    routes: new Map([[0, { points: [{ x: 200, y: 20 }, { x: 280, y: 20 }, { x: 280, y: 70 }, { x: 260, y: 70 }, { x: 260, y: 100 }] }]]),
+  });
+  it("takes a branch out of the right corner level to its node's centre, then straight down", () => {
+    const { placed, routes } = right();
+    cornerLevel(doc([d, u], [flow("d", "u")]), placed, routes);
+    expect(routes.get(0)!.points).toEqual([{ x: 200, y: 20 }, { x: 260, y: 20 }, { x: 260, y: 100 }]);
+  });
+  it("does the same out of the left corner", () => {
+    const placed = [at(d, 100, 0, 100, 40), at(u, 10, 100, 60, 30)];
+    const routes = new Map([[0, { points: [{ x: 100, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 70 }, { x: 40, y: 70 }, { x: 40, y: 100 }] }]]);
+    cornerLevel(doc([d, u], [flow("d", "u")]), placed, routes);
+    expect(routes.get(0)!.points).toEqual([{ x: 100, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 100 }]);
+  });
+  it("leaves a branch whose node's centre is not beyond its corner", () => {
+    const placed = [at(d, 100, 0, 100, 40), at(u, 150, 100, 60, 30)];
+    const before = { points: [{ x: 200, y: 20 }, { x: 220, y: 20 }, { x: 220, y: 70 }, { x: 180, y: 70 }, { x: 180, y: 100 }] };
+    const routes = new Map([[0, before]]);
+    cornerLevel(doc([d, u], [flow("d", "u")]), placed, routes);
+    expect(routes.get(0)).toBe(before);
+  });
+  it("keeps the route when the new one would pass through a node", () => {
+    const { placed, routes } = right();
+    placed.push(at(o, 250, 40, 20, 20));
+    const before = routes.get(0);
+    cornerLevel(doc([d, u, o], [flow("d", "u")]), placed, routes);
+    expect(routes.get(0)).toBe(before);
+  });
+  it("keeps the route when the new one would cross another route", () => {
+    const { placed, routes } = right();
+    routes.set(1, { points: [{ x: 240, y: 60 }, { x: 275, y: 60 }] });
+    const before = routes.get(0);
+    cornerLevel(doc([d, u, o], [flow("d", "u"), flow("o", "u")]), placed, routes);
+    expect(routes.get(0)).toBe(before);
   });
 });
 

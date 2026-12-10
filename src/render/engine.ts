@@ -768,6 +768,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     onAxis(level, out.placed, out.routes);
     rowAxis(level, out.placed, out.routes);
     spanBars(level, out.placed, out.routes);
+    cornerLevel(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
     return out;
   };
@@ -1907,6 +1908,39 @@ export function spanBars(ir: RenderIr, placed: Placed[], routes: Map<number, Rou
     if (!fine) continue;
     Object.assign(bar, { x: wide.x, w: wide.w });
     for (const [i, r] of next) routes.set(i, r);
+  }
+}
+
+/**
+ * A branch out of a decision's side corner goes level to its node's centre,
+ * then straight down into its top, as PlantUML draws it (PUML-164). The
+ * layout, and the moves after it (onAxis's blocks, PUML-158/161), could leave
+ * it level past the centre, down, and back in a jog (10's ¿Bloqueada? 'no',
+ * 19's ¿A? 'no'). Only when the node's centre lies beyond that corner, below
+ * it; refused, the route kept, when the new one would pass through a node or
+ * cross another route. The corner's label stays where it is.
+ */
+export function cornerLevel(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  for (const [i, r] of routes) {
+    const e = ir.edges[i];
+    const d = byId.get(e.from);
+    const u = byId.get(e.to);
+    if (e.kind !== "flow" || !d || !u || d.node.kind !== "decision" || r.points.length < 4) continue;
+    const [first] = r.points;
+    const last = r.points[r.points.length - 1];
+    const cy = Math.round(d.y + d.h / 2);
+    const ux = Math.round(u.x + u.w / 2);
+    if (first.y !== cy || last.y !== u.y || last.x !== ux || u.y <= cy) continue;
+    const east = first.x === d.x + d.w;
+    const west = first.x === d.x;
+    if (!(east && ux > first.x) && !(west && ux < first.x)) continue;
+    const points = [first, { x: ux, y: cy }, { x: ux, y: u.y }];
+    const clear =
+      points.every((q, k) => k === 0 || !segmentCrosses(leaves, points[k - 1].x, points[k - 1].y, q.x, q.y, [d, u])) &&
+      ![...routes].some(([j, o]) => j !== i && routesCross(points, o.points));
+    if (clear) routes.set(i, { ...r, points });
   }
 }
 
