@@ -96,6 +96,12 @@ namespace render.engine {
   class barAxis <<function>> {
     + barAxis()
   }
+  class mergeToMiddle <<function>> {
+    + mergeToMiddle()
+  }
+  class forkMerge <<function>> {
+    + forkMerge()
+  }
   class onAxis <<function>> {
     + onAxis()
   }

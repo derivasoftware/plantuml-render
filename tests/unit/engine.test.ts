@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.rowAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside, render.engine.openGutter, render.engine.breaks, render.engine.breakSide, render.engine.cornerLevel, render.engine.barAxis, render.engine.forkMerge, render.engine.mergeToMiddle
 import { describe, expect, it } from "vitest";
 
 import {
@@ -38,6 +38,8 @@ import {
   branchCorners,
   onAxis,
   barAxis,
+  forkMerge,
+  mergeToMiddle,
   cornerLevel,
   openGutter,
   breaks,
@@ -2205,6 +2207,72 @@ describe("barAxis (PUML-165)", () => {
     routes.set(8, { points: [{ x: 330, y: 285 }, { x: 20, y: 285 }] });
     barAxis(doc([s0, p, f, a, b, j, q, e, z, w], [...edges, flow("z", "w")]), placed, routes);
     expect(centre(placed, "q")).toBe(100);
+  });
+});
+
+describe("forkMerge and mergeToMiddle (PUML-166)", () => {
+  // a fork f (x 100..300), its branches a (centre 130) and b (centre 270) into the merge m, then q and the end e, all
+  // under a
+  const n = (id: string, kind: IrNode["kind"], extra: Partial<IrNode> = {}): IrNode => ({ id, kind, label: id, ...extra });
+  const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+  const [f, a, b, m, q, e] = [n("f", "bar"), n("a", "action"), n("b", "action"), n("m", "decision", { classifier: "merge" }), n("q", "action"), n("e", "end")];
+  const edges = [flow("f", "a"), flow("f", "b"), flow("a", "m"), flow("b", "m"), flow("m", "q"), flow("q", "e")];
+  const scene = () => ({
+    placed: [at(f, 100, 100, 200, 6), at(a, 100, 150, 60, 30), at(b, 240, 150, 60, 30), at(m, 120, 230, 20, 20), at(q, 100, 280, 60, 30), at(e, 120, 340, 20, 20)],
+    routes: new Map([
+      [0, { points: [{ x: 130, y: 106 }, { x: 130, y: 150 }] }],
+      [1, { points: [{ x: 270, y: 106 }, { x: 270, y: 150 }] }],
+      [2, { points: [{ x: 130, y: 180 }, { x: 130, y: 230 }] }],
+      [3, { points: [{ x: 270, y: 180 }, { x: 270, y: 210 }, { x: 130, y: 210 }, { x: 130, y: 230 }] }],
+      [4, { points: [{ x: 130, y: 250 }, { x: 130, y: 280 }] }],
+      [5, { points: [{ x: 130, y: 310 }, { x: 130, y: 340 }] }],
+    ]),
+  });
+  const centre = (placed: ReturnType<typeof scene>["placed"], id: string) => {
+    const x = placed.find((v) => v.node.id === id)!;
+    return x.x + x.w / 2;
+  };
+  it("brings a fork's end merge and the chain after it under the middle of the fork's branches", () => {
+    const { placed, routes } = scene();
+    forkMerge(doc([f, a, b, m, q, e], edges), placed, routes);
+    expect(["m", "q", "e"].map((id) => centre(placed, id))).toEqual([200, 200, 200]);
+    expect(routes.get(3)!.points).toEqual([{ x: 270, y: 180 }, { x: 270, y: 210 }, { x: 200, y: 210 }, { x: 200, y: 230 }]);
+    expect(routes.get(2)!.points).toEqual([{ x: 130, y: 180 }, { x: 130, y: 205 }, { x: 200, y: 205 }, { x: 200, y: 230 }]);
+  });
+  it("leaves a merge with a way in from anything but the fork's branches", () => {
+    const c = n("c", "action");
+    const { placed, routes } = scene();
+    placed.push(at(c, 0, 150, 40, 30));
+    routes.set(6, { points: [{ x: 20, y: 180 }, { x: 20, y: 240 }, { x: 120, y: 240 }] });
+    forkMerge(doc([f, a, b, m, q, e, c], [...edges, flow("c", "m")]), placed, routes);
+    expect(centre(placed, "m")).toBe(130);
+  });
+  it("leaves it all as it was when a moved box would overlap a node", () => {
+    const o = n("o", "action");
+    const { placed, routes } = scene();
+    placed.push(at(o, 190, 285, 20, 20));
+    forkMerge(doc([f, a, b, m, q, e, o], edges), placed, routes);
+    expect(["m", "q"].map((id) => centre(placed, id))).toEqual([130, 130]);
+    expect(routes.get(3)!.points.at(-1)).toEqual({ x: 130, y: 230 });
+  });
+  it("leaves it all as it was when a moved route would cross another", () => {
+    const [z, w] = [n("z", "action"), n("w", "action")];
+    const { placed, routes } = scene();
+    placed.push(at(z, 330, 260, 20, 10), at(w, 0, 260, 20, 10));
+    routes.set(6, { points: [{ x: 330, y: 265 }, { x: 20, y: 265 }] });
+    forkMerge(doc([f, a, b, m, q, e, z, w], [...edges, flow("z", "w")]), placed, routes);
+    expect(centre(placed, "m")).toBe(130);
+  });
+  it("moves a merge and its chain by dx: the ways in reach it, the chain's way out to what stays jogs half way", () => {
+    const { placed, routes } = scene();
+    // the end stays: it has a second way in (from z), so the chain stops before it
+    const z = n("z", "action");
+    placed.push(at(z, 0, 340, 40, 20));
+    routes.set(6, { points: [{ x: 40, y: 350 }, { x: 120, y: 350 }] });
+    const ir = doc([f, a, b, m, q, e, z], [...edges, flow("z", "e")]);
+    mergeToMiddle(ir, placed, routes, placed[3], 70);
+    expect(["m", "q", "e"].map((id) => centre(placed, id))).toEqual([200, 200, 130]);
+    expect(routes.get(5)!.points).toEqual([{ x: 200, y: 310 }, { x: 200, y: 325 }, { x: 130, y: 325 }, { x: 130, y: 340 }]);
   });
 });
 

@@ -51,4 +51,5 @@ verification:
     - tests/integration/activity.test.ts::puts 19's start over the fork bar's centre and its end under the join bar's, crossing nothing
     - tests/integration/activity.test.ts::puts 12's start over the fork bar's centre, crossing nothing
     - tests/integration/activity.test.ts::puts 13's start over the split's centre and Procesar under the join's, crossing nothing
+    - tests/integration/activity.test.ts::puts 12's end merge, Seguir and the end under the middle of Ruta A and Ruta B, crossing nothing
   status: DRAFT
