@@ -4,7 +4,7 @@
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
 // @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
-// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf
+// @covers render.engine.exitRoutes, render.engine.loopRoutes, render.engine.wayBack, render.engine.flowLayout, render.engine.borderPiece, render.engine.branchCorners, render.engine.onAxis, render.engine.spanBars, render.engine.solid, render.engine.portOf, render.engine.backwardBeside
 import { describe, expect, it } from "vitest";
 
 import {
@@ -40,6 +40,7 @@ import {
   spanBars,
   solid,
   portOf,
+  backwardBeside,
   exitRoutes,
   loopRoutes,
   labelBox,
@@ -1961,5 +1962,77 @@ describe("exitRoutes and loopBackRoutes round a partition laid out as one box (P
     expect(back[0]).toEqual({ x: 170, y: 300 });
     expect(back.at(-1)).toEqual({ x: 200, y: 20 });
     expect(back.at(-2)!.y).toBe(20);
+  });
+});
+
+describe("backwardBeside (PUML-151)", () => {
+  // repeat :t; :v; backward :b; repeat while (d) ... :g; laid out as ELK did: b beside g, below d
+  const t: IrNode = { id: "t", kind: "action", label: "t" };
+  const v: IrNode = { id: "v", kind: "action", label: "v" };
+  const d: IrNode = { id: "d", kind: "decision", label: "d?" };
+  const b: IrNode = { id: "b", kind: "action", label: "b" };
+  const g: IrNode = { id: "g", kind: "action", label: "g" };
+  const flow = (from: string, to: string, label?: string) => edge(from, to, { kind: "flow", ...(label ? { label } : {}) });
+  const ir = doc([t, v, d, b, g], [flow("t", "v"), flow("v", "d"), flow("d", "b", "sí"), flow("b", "t"), flow("d", "g", "no")]);
+  const scene = () => {
+    const placed = [at(t, 100, 0, 100, 40), at(v, 100, 80, 100, 40), at(d, 100, 160, 100, 40), at(b, 220, 260, 100, 40), at(g, 0, 260, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 80 }] }],
+      [1, { points: [{ x: 150, y: 120 }, { x: 150, y: 160 }] }],
+      [2, { points: [{ x: 160, y: 200 }, { x: 160, y: 230 }, { x: 270, y: 230 }, { x: 270, y: 260 }] }],
+      [3, { points: [{ x: 270, y: 300 }, { x: 270, y: 320 }, { x: 340, y: 320 }, { x: 340, y: 20 }, { x: 200, y: 20 }] }],
+      [4, { points: [{ x: 140, y: 200 }, { x: 140, y: 230 }, { x: 50, y: 230 }, { x: 50, y: 260 }] }],
+    ]);
+    return { placed, routes };
+  };
+  it("moves the backward action right of the loop, half way between its top and its condition, on its way back", () => {
+    const { placed, routes } = scene();
+    backwardBeside(ir, placed, routes);
+    const bp = placed[3];
+    expect(bp.x).toBe(200 + BACK_GAP);
+    expect(bp.y + bp.h / 2).toBe((20 + 180) / 2);
+    const bx = bp.x + bp.w / 2;
+    expect(routes.get(2)!.points).toEqual([{ x: 200, y: 180 }, { x: bx, y: 180 }, { x: bx, y: bp.y + bp.h }]);
+    expect(routes.get(3)!.points).toEqual([{ x: bx, y: bp.y }, { x: bx, y: 20 }, { x: 200, y: 20 }]);
+  });
+  it("leaves it where it was when its new place is taken", () => {
+    const { placed, routes } = scene();
+    const o: IrNode = { id: "o", kind: "action", label: "o" };
+    placed.push(at(o, 230, 90, 60, 20));
+    const before = JSON.stringify([placed[3], routes.get(2), routes.get(3)]);
+    backwardBeside(doc([...ir.nodes, o], ir.edges), placed, routes);
+    expect(JSON.stringify([placed[3], routes.get(2), routes.get(3)])).toBe(before);
+  });
+  it("leaves a while's one-action body alone: it goes back to its own decision", () => {
+    const w = doc([d, b, g], [flow("d", "b", "sí"), flow("b", "d"), flow("d", "g", "no")]);
+    const placed = [at(d, 100, 0, 100, 40), at(b, 100, 100, 100, 40), at(g, 0, 200, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 100 }] }],
+      [1, { points: [{ x: 150, y: 140 }, { x: 150, y: 160 }, { x: 220, y: 160 }, { x: 220, y: 20 }, { x: 200, y: 20 }] }],
+    ]);
+    const before = JSON.stringify([placed, [...routes]]);
+    backwardBeside(w, placed, routes);
+    expect(JSON.stringify([placed, [...routes]])).toBe(before);
+  });
+});
+
+describe("onAxis with a repeat's backward action (PUML-151)", () => {
+  it("counts the repeat's condition as a loop decision: its exit comes under it, dropping straight from the bottom vertex", () => {
+    const t: IrNode = { id: "t", kind: "action", label: "t" };
+    const d: IrNode = { id: "d", kind: "decision", label: "d?" };
+    const b: IrNode = { id: "b", kind: "action", label: "b" };
+    const g: IrNode = { id: "g", kind: "action", label: "g" };
+    const flow = (from: string, to: string) => edge(from, to, { kind: "flow" });
+    const ir = doc([t, d, b, g], [flow("t", "d"), flow("d", "b"), flow("b", "t"), flow("d", "g")]);
+    const placed = [at(t, 100, 0, 100, 40), at(d, 100, 100, 100, 40), at(b, 260, 50, 100, 40), at(g, 0, 220, 100, 40)];
+    const routes = new Map([
+      [0, { points: [{ x: 150, y: 40 }, { x: 150, y: 100 }] }],
+      [1, { points: [{ x: 200, y: 120 }, { x: 310, y: 120 }, { x: 310, y: 90 }] }],
+      [2, { points: [{ x: 310, y: 50 }, { x: 310, y: 20 }, { x: 200, y: 20 }] }],
+      [3, { points: [{ x: 140, y: 140 }, { x: 140, y: 180 }, { x: 50, y: 180 }, { x: 50, y: 220 }] }],
+    ]);
+    onAxis(ir, placed, routes);
+    expect(placed[3].x + placed[3].w / 2).toBe(150);
+    expect(routes.get(3)!.points).toEqual([{ x: 150, y: 140 }, { x: 150, y: 220 }]);
   });
 });

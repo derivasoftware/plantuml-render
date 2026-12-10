@@ -762,6 +762,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const out = await layout(hints.length ? { ...level, edges: [...level.edges, ...hints] } : level, fixed);
     for (const i of [...out.routes.keys()]) if (i >= level.edges.length) out.routes.delete(i);
     loopRoutes(level, out.placed, out.routes);
+    backwardBeside(level, out.placed, out.routes);
     onAxis(level, out.placed, out.routes);
     spanBars(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
@@ -1370,6 +1371,7 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     return seen;
   };
   const backTouches = new Set(flows.filter(({ e }) => back(e)).flatMap(({ e }) => [e.from, e.to]));
+  const backFrom = new Set(flows.filter(({ e }) => back(e)).map(({ e }) => e.from));
   const loops = loopExits(ir);
   // an elseif row's merge sits under the middle of its row, not under its first decision (PUML-131)
   const inRow = new Set(ir.nodes.flatMap((n) => [n.beside, n.before].filter((x): x is string => !!x).concat(n.beside || n.before ? [n.id] : [])));
@@ -1377,7 +1379,8 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
   for (const d of [...ir.nodes].reverse()) {
     if (d.kind !== "decision" || d.classifier === "merge" || inRow.has(d.id)) continue;
     const ways = from.get(d.id) ?? [];
-    const loop = backTouches.has(d.id);
+    // a loop's decision: a way back in or out, or a branch straight to a way back's source (a repeat's backward)
+    const loop = backTouches.has(d.id) || ways.some(({ e }) => backFrom.has(e.to));
     if (loop) {
       // a loop's decision: the node its exit leads to (the one outside the loop)
       const own = new Set(loops.filter((l) => l.own.has(d.id)).flatMap((l) => [...l.own]));
@@ -1431,6 +1434,12 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
       }
       if (n < 2) continue;
       if (into) {
+        // straight down from the decision's bottom vertex when the route leaves that edge: the head now sits under it
+        const cxd = Math.round(dp.x + dp.w / 2);
+        if (e.from === d && pts[0].y === dp.y + dp.h && Math.round(hp.x + dx + hp.w / 2) === cxd) {
+          next.set(i, { ...r, points: [{ x: cxd, y: pts[0].y }, { x: cxd, y: pts[n - 1].y }], label: r.label && { ...r.label, x: cxd + 6 } });
+          continue;
+        }
         // re-end: the last level piece's end and the way down move; a straight route takes a jog half way
         if (n >= 3 && pts[n - 2].x === pts[n - 1].x && pts[n - 3].y === pts[n - 2].y) {
           pts[n - 2].x += dx;
@@ -1493,6 +1502,58 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     if (through) continue;
     for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
     for (const [i, r] of next) routes.set(i, r);
+  }
+}
+
+/**
+ * A repeat's backward action sits on its way back, right of the loop (PUML-151).
+ *
+ * The layout put it on the rows below the repeat's condition, beside what
+ * follows the loop, with the way back climbing from under it on a far
+ * channel. PlantUML draws it right of the loop, between the condition and
+ * the loop's top. For a loop whose way back starts at an action with one way
+ * in, from a decision, and goes back to the repeat's top (a while's body goes
+ * back to its own decision and is left alone), the action moves just right of
+ * the loop's other nodes, its middle half way between the top's and the
+ * decision's. The branch into it leaves the decision's right corner, level,
+ * then up into it; the way back goes up from it and level into the top's right
+ * side. Refused, the action and its routes left as they were, when its new box
+ * would overlap a node or either route would cross a node or another route.
+ */
+export function backwardBeside(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  if (!ir.nodes.some((n) => n.kind === "decision")) return;
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
+  for (const { back, own } of loopExits(ir)) {
+    const way = ir.edges[back];
+    const b = byId.get(way.from);
+    const entry = byId.get(way.to);
+    if (!b || !entry || b.node.kind !== "action") continue;
+    // the backward action: reached from the repeat's condition only, and leading back to the loop's top
+    const ins = ir.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.kind === "flow" && e.to === b.node.id);
+    if (ins.length !== 1) continue;
+    const d = byId.get(ins[0].e.from);
+    // a while's body leads back to its own decision; a backward action leads back to the repeat's top
+    if (!d || d.node.kind !== "decision" || way.to === d.node.id || (order.get(d.node.id) ?? 0) > (order.get(b.node.id) ?? 0)) continue;
+    const loop = placed.filter((p) => own.has(p.node.id) && p !== b && p.node.kind !== "container");
+    const right = Math.max(...loop.map((p) => p.x + p.w));
+    const ey = Math.round(entry.y + entry.h / 2);
+    const dy = Math.round(d.y + d.h / 2);
+    const moved = { ...b, x: right + BACK_GAP, y: Math.round((ey + dy) / 2 - b.h / 2) };
+    const bx = Math.round(moved.x + moved.w / 2);
+    const into = [{ x: d.x + d.w, y: dy }, { x: bx, y: dy }, { x: bx, y: moved.y + moved.h }];
+    const up = [{ x: bx, y: moved.y }, { x: bx, y: ey }, { x: entry.x + entry.w, y: ey }];
+    const leaves = solid(placed).filter((p) => p !== b);
+    const hits = (pts: { x: number; y: number }[], ends: Placed[]) =>
+      pts.some((q, k) => k > 0 && segmentCrosses(leaves, pts[k - 1].x, pts[k - 1].y, q.x, q.y, ends));
+    const overlap = leaves.some((o) => o.x < moved.x + moved.w && moved.x < o.x + o.w && o.y < moved.y + moved.h && moved.y < o.y + o.h);
+    const others = [...routes].filter(([i]) => i !== back && i !== ins[0].i).map(([, r]) => r.points);
+    if (overlap || hits(into, [d]) || hits(up, [entry]) || others.some((r) => routesCross(into, r) || routesCross(up, r))) continue;
+    Object.assign(b, { x: moved.x, y: moved.y });
+    const label = ins[0].e.label;
+    const w = (label?.length ?? 0) * LABEL_CHAR_W;
+    routes.set(ins[0].i, { ...routes.get(ins[0].i)!, points: into, label: label ? { x: d.x + d.w + 4, y: dy - 4, w, h: LABEL_H } : undefined });
+    routes.set(back, { ...routes.get(back)!, points: up, label: undefined });
   }
 }
 

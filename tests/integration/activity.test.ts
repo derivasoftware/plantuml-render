@@ -757,3 +757,31 @@ describe("a while whose body is a partition (PUML-153)", () => {
     }
   });
 });
+
+describe("a repeat's backward action (PUML-151)", () => {
+  it("sits right of the loop between its top and its condition, on the way back, and what follows comes under the condition", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "07-repeat-backward.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const by = (label: string) => placed.find((q) => q.node.label === label)!;
+    const [top, valid, d, warn, save] = ["Pedir dato", "Validar", "¿Inválido?", "Avisar del error", "Guardar"].map(by);
+    expect(warn.x, "right of the loop").toBeGreaterThanOrEqual(Math.max(top.x + top.w, valid.x + valid.w, d.x + d.w));
+    expect(warn.y, "below the top").toBeGreaterThanOrEqual(top.y + top.h / 2);
+    expect(warn.y + warn.h, "above the condition").toBeLessThanOrEqual(d.y + d.h / 2);
+    const route = (from: (typeof placed)[number], to: (typeof placed)[number]) => routes.get(ir.edges.findIndex((e) => e.from === from.node.id && e.to === to.node.id))!.points;
+    expect(route(d, warn)[0], "'sí' from the right corner").toEqual({ x: d.x + d.w, y: d.y + d.h / 2 });
+    const back = route(warn, top);
+    expect(back.at(-1), "into the top's right side").toEqual({ x: top.x + top.w, y: top.y + top.h / 2 });
+    expect(back.at(-2)!.y, "coming in level").toBe(top.y + top.h / 2);
+    expect(save.x + save.w / 2, "Guardar under the condition").toBe(d.x + d.w / 2);
+    expect(route(d, save), "'no' straight down").toHaveLength(2);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+});
