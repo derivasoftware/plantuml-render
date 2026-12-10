@@ -625,3 +625,20 @@ describe("an if's or a switch's branches (PUML-148)", () => {
     }
   });
 });
+
+describe("an if with no else (PUML-148, w2:pC and code-f3 on !90)", () => {
+  it("keeps the branch with actions below the decision and takes the empty one out of the right corner", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "03-if-no-else.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const d = ir.nodes.find((n) => n.kind === "decision" && n.classifier !== "merge")!;
+    const p = at(d.id);
+    const merge = ir.nodes.find((n) => n.classifier === "merge")!;
+    const [full, empty] = ir.edges.flatMap((e, i) => (e.from === d.id ? [i] : [])).sort((a, b) => Number(ir.edges[a].to === merge.id) - Number(ir.edges[b].to === merge.id));
+    expect(routes.get(full)!.points[0]).toEqual({ x: p.x + p.w / 2, y: p.y + p.h });
+    expect(routes.get(empty)!.points[0]).toEqual({ x: p.x + p.w, y: p.y + p.h / 2 });
+    const guardar = at(ir.edges[full].to);
+    expect(Math.abs(guardar.x + guardar.w / 2 - (p.x + p.w / 2)), "Guardar on the decision's axis").toBeLessThanOrEqual(2);
+  });
+});

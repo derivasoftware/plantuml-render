@@ -1765,6 +1765,10 @@ describe("branchCorners", () => {
   it("sends an if's first branch to the left corner and its last to the right (PUML-148)", () => {
     expect(branchCorners(doc([dec("d"), act("a"), act("b")], [flow("d", "a"), flow("d", "b")]))).toEqual(new Map([[0, "west"], [1, "east"]]));
   });
+  it("keeps an if with no else on its axis: the empty branch takes the right corner, the other the bottom", () => {
+    const ir = doc([dec("d"), act("a"), dec("m", { classifier: "merge" })], [flow("d", "a"), flow("d", "m"), flow("a", "m")]);
+    expect(branchCorners(ir)).toEqual(new Map([[1, "east"]]));
+  });
   it("leaves a switch's middle branches at the bottom", () => {
     const ir = doc([dec("d"), act("a"), act("b"), act("c")], [flow("d", "a"), flow("d", "b"), flow("d", "c")]);
     expect(branchCorners(ir)).toEqual(new Map([[0, "west"], [2, "east"]]));

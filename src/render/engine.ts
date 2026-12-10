@@ -941,6 +941,9 @@ export function borderPiece(
 /** The branches of an if or a switch that leave from a side corner of its
  * diamond, by edge index: the first written goes left, the last right, as
  * PlantUML draws them (PUML-148); the ones between leave from the bottom.
+ * An if with no else keeps its branch with actions at the bottom, on the
+ * axis, and sends the empty one (straight to the merge) out of the right
+ * corner (w2:pC, code-f3 on !90).
  * A loop's decision (a way back in or out, or a branch straight to a way
  * back's source, as a repeat with backward), a decision with a branch that
  * leaves a loop (a break), and a decision in an elseif row keep their own
@@ -960,6 +963,12 @@ export function branchCorners(ir: RenderIr): Map<number, "west" | "east"> {
     const branches = ir.edges.flatMap((e, i) => (e.from === d.id && e.kind === "flow" ? [i] : []));
     if (branches.some((i) => exits.has(i))) continue;
     if (branches.length < 2) continue;
+    // an if with no else: the branch with actions stays on the axis, the empty one goes round by the right corner
+    const empty = branches.filter((i) => ir.nodes[at.get(ir.edges[i].to) ?? -1]?.classifier === "merge");
+    if (branches.length === 2 && empty.length === 1) {
+      out.set(empty[0], "east");
+      continue;
+    }
     out.set(branches[0], "west");
     out.set(branches[branches.length - 1], "east");
   }
