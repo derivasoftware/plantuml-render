@@ -54,6 +54,21 @@ namespace render.engine {
   class loopBackRoutes <<function>> {
     + loopBackRoutes()
   }
+  class loopNodes <<function>> {
+    + loopNodes()
+  }
+  class loopExits <<function>> {
+    + loopExits()
+  }
+  class exitHints <<function>> {
+    + exitHints()
+  }
+  class exitRoutes <<function>> {
+    + exitRoutes()
+  }
+  class loopRoutes <<function>> {
+    + loopRoutes()
+  }
   class routesCross <<function>> {
     + routesCross()
   }

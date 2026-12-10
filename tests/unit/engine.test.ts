@@ -3,7 +3,8 @@
 // @covers render.engine.emit, render.engine.emitEdge, render.engine.emitNode, render.engine.headerText
 // @covers render.engine.labelBox, render.engine.layout, render.engine.layoutLanes, render.engine.markers
 // @covers render.engine.nodeSize, render.engine.noteLines, render.engine.renderSvg, render.engine.sideOf
-// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross
+// @covers render.engine.toElk, render.engine.unportedNotice, render.engine.joinAtMerges, render.engine.loopBackRoutes, render.engine.segmentCrosses, render.engine.routesCross, render.engine.loopNodes, render.engine.loopExits, render.engine.exitHints
+// @covers render.engine.exitRoutes, render.engine.loopRoutes
 import { describe, expect, it } from "vitest";
 
 import {
@@ -28,6 +29,11 @@ import {
   loopBackRoutes,
   segmentCrosses,
   routesCross,
+  loopNodes,
+  loopExits,
+  exitHints,
+  exitRoutes,
+  loopRoutes,
   labelBox,
   layout,
   layoutLanes,
@@ -1458,6 +1464,14 @@ describe("joinAtMerges", () => {
     expect([routes.get(0)?.head, routes.get(1)?.head]).toEqual([false, true]);
   });
 
+  it("keeps a carrier on its level piece when it comes within a few pixels of the middle", () => {
+    const wall = { node: { id: "w", kind: "action" as const, label: "w" }, x: 330, y: 250, w: 40, h: 10 };
+    const own = { points: [{ x: 350, y: 240 }, { x: 350, y: 245 }, { x: 380, y: 245 }, { x: 380, y: 270 }, { x: 202, y: 270 }, { x: 202, y: 300 }] };
+    const routes = new Map([[0, into(50)], [1, own]]);
+    joinAtMerges(ir(["a", "c"]), [action("a", 50), action("c", 350), wall, merge], routes);
+    expect(routes.get(1)?.points).toEqual([...own.points.slice(0, 4), { x: 200, y: 270 }, { x: 200, y: 300 }]);
+  });
+
   it("leaves a merge with no room above it for the bar as it was", () => {
     const close = { ...merge, y: 245 }; // the branches' nodes end at 240
     const routes = new Map([[0, { points: [{ x: 50, y: 240 }, { x: 200, y: 245 }] }], [1, { points: [{ x: 350, y: 240 }, { x: 200, y: 245 }] }]]);
@@ -1569,5 +1583,74 @@ describe("routesCross", () => {
     expect(routesCross(h, [{ x: 40, y: 10 }, { x: 40, y: 30 }])).toBe(false);
     expect(routesCross(h, [{ x: 20, y: 10 }, { x: 20, y: 30 }])).toBe(false);
     expect(routesCross(h, [{ x: 50, y: 0 }, { x: 50, y: 30 }])).toBe(false);
+  });
+});
+
+describe("loops' exits (PUML-144)", () => {
+  const node = (id: string, kind: string) => ({ id, kind, label: id });
+  const flow = (from: string, to: string, label?: string) => ({ from, to, kind: "flow" as const, ...(label ? { label } : {}) });
+  const doc = (nodes: [string, string][], edges: ReturnType<typeof flow>[]): RenderIr =>
+    ({ nodes: nodes.map(([id, kind]) => node(id, kind)), edges }) as unknown as RenderIr;
+  // start, while (d), its body (b), what follows (n); edge 2 is the way back, 3 the exit
+  const WHILE = doc([["s", "start"], ["d", "decision"], ["b", "action"], ["n", "action"]], [flow("s", "d"), flow("d", "b", "sí"), flow("b", "d"), flow("d", "n", "no")]);
+  // repeat: entry (m), body (a), condition (c), what follows (p)
+  const REPEAT = doc([["m", "decision"], ["a", "action"], ["c", "decision"], ["p", "action"]], [flow("m", "a"), flow("a", "c"), flow("c", "m"), flow("c", "p")]);
+  // backward repeat: ask (q), check (c), warn (w) back to ask, save (g)
+  const BACKWARD = doc([["q", "action"], ["c", "decision"], ["w", "action"], ["g", "action"]], [flow("q", "c"), flow("c", "w"), flow("w", "q"), flow("c", "g")]);
+
+  it("finds a loop's own nodes on the paths from its way back's target to its source", () => {
+    expect(loopNodes(WHILE, 2)).toEqual(new Set(["d", "b"]));
+    expect(loopNodes(REPEAT, 2)).toEqual(new Set(["m", "a", "c"]));
+  });
+
+  it("names a while's exit, never a repeat's condition, and nothing in a diagram without a decision", () => {
+    expect(loopExits(WHILE)).toEqual([{ back: 2, own: new Set(["d", "b"]), exits: [3] }]);
+    expect(loopExits(REPEAT)[0].exits).toEqual([]);
+    expect(loopExits(BACKWARD)[0].exits).toEqual([]);
+    expect(loopExits(doc([["a", "action"], ["b", "action"]], [flow("a", "b"), flow("b", "a")]))).toEqual([]);
+  });
+
+  it("hints the layout to put what follows a while after its body", () => {
+    expect(exitHints(WHILE)).toEqual([{ from: "b", to: "n", kind: "flow" }]);
+    expect(exitHints(REPEAT)).toEqual([]);
+  });
+
+  const box = (id: string, kind: string, x: number, y: number, w = 60, h = 40) => ({ node: node(id, kind), x, y, w, h }) as never;
+  const d = box("d", "decision", 80, 0, 60, 20);
+  const b = box("b", "action", 80, 60);
+  const n = box("n", "action", 80, 160);
+  const elk = () => new Map([
+    [1, { points: [{ x: 110, y: 20 }, { x: 110, y: 60 }] }],
+    [2, { points: [{ x: 110, y: 60 }, { x: 110, y: 20 }] }],
+    [3, { points: [{ x: 140, y: 10 }, { x: 145, y: 10 }, { x: 145, y: 160 }] }],
+  ]);
+  const x = 80 - BACK_GAP;
+  const exit = [{ x: 80, y: 10 }, { x, y: 10 }, { x, y: 160 - JOIN_GAP }, { x: 110, y: 160 - JOIN_GAP }, { x: 110, y: 160 }];
+
+  it("routes a while's exit from its decision's left corner down the left into the top of what follows", () => {
+    const routes = elk();
+    exitRoutes(WHILE, [d, b, n], routes);
+    expect(routes.get(3)?.points).toEqual(exit);
+    expect(routes.get(3)?.label).toEqual({ x: 80 - 4 - 14, y: 6, w: 14, h: 14 });
+  });
+
+  it("keeps an exit's route when the left would cross a node", () => {
+    const routes = elk();
+    exitRoutes(WHILE, [d, b, n, box("w", "action", 40, 80, 30, 10)], routes);
+    expect(routes.get(3)).toEqual(elk().get(3));
+  });
+
+  it("sends the exit down the left and the way back up the right", () => {
+    const routes = elk();
+    loopRoutes(WHILE, [d, b, n], routes);
+    expect(routes.get(3)?.points).toEqual(exit);
+    expect(routes.get(2)?.points.at(-1)).toEqual({ x: 140, y: 10 });
+  });
+
+  it("keeps a loop's exits as drawn when its way back then finds no side, and sends the way back left", () => {
+    const routes = elk();
+    loopRoutes(WHILE, [d, b, n, box("r", "action", 150, 30, 40, 20)], routes);
+    expect(routes.get(3)).toEqual(elk().get(3));
+    expect(routes.get(2)?.points.at(-1)).toEqual({ x: 80, y: 10 });
   });
 });

@@ -3,7 +3,7 @@ verification:
   req_id: REQ-00024-1
   title: Frontend tests rejoin activity branches at a merge diamond and enter a repeat's way back at its own diamond
   description: >
-    The branches of an if, a switch and an end merge meet at one merge diamond each before the next node, on one bar above it with a single arrowhead into it (PUML-140), a branch that cannot drop straight joining on the level its own route runs (PUML-143); a loop's way back leaves its body from below or a diamond from its side and enters the loop's node from the side, never through the corner where the loop leaves or the branches enter (PUML-141); a repeat without an initial action has an entry diamond that its way back enters, never the join bar before the loop; a break and the loop's exit meet at a merge before what follows (PUML-129).
+    The branches of an if, a switch and an end merge meet at one merge diamond each before the next node, on one bar above it with a single arrowhead into it (PUML-140), a branch that cannot drop straight joining on the level its own route runs (PUML-143); a loop's way back leaves its body from below or a diamond from its side and enters the loop's node from the side, never through the corner where the loop leaves or the branches enter (PUML-141); a while's exit and a break leave down the left of the loop into what follows it, placed below the loop (PUML-144); a repeat without an initial action has an entry diamond that its way back enters, never the join bar before the loop; a break and the loop's exit meet at a merge before what follows (PUML-129).
   method: test
   test_ids:
     - tests/integration/activity.test.ts::rejoins the branches of an if, a switch and an end merge at one merge diamond each
@@ -14,4 +14,6 @@ verification:
     - tests/integration/activity.test.ts::leaves a while's body from below and enters its decision from the side, not where the loop leaves
     - tests/integration/activity.test.ts::never leaves the merge of an if inside a while from its top corner, where the branches enter
     - tests/integration/activity.test.ts::enters its loop's node from the side and crosses no other edge, in every loop of the corpus
+    - tests/integration/activity.test.ts::lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus
+    - tests/integration/activity.test.ts::puts what follows a while below its loop, not beside its body
   status: DRAFT

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { renderSvg, routesCross } from "../../src/render/engine.js";
+import { loopExits, renderSvg, routesCross } from "../../src/render/engine.js";
 import { pumlToIr } from "../../src/render/frontend.js";
 import { type RenderIr, validateIr } from "../../src/render/ir.js";
 import { tops } from "./svg-geometry.js";
@@ -427,7 +427,7 @@ describe("a loop's way back (PUML-141)", () => {
   });
 
   it("enters its loop's node from the side and crosses no other edge, in every loop of the corpus", async () => {
-    for (const name of ["06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
+    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
       const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
       const ir = await pumlToIr(SRC);
       const svg = await renderSvg(ir);
@@ -442,6 +442,29 @@ describe("a loop's way back (PUML-141)", () => {
           if (other !== back) expect(routesCross(back.p, other.p), `${name}: ${back.e.from}>${back.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
       }
     }
+  });
+
+  it("lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus", async () => {
+    const left = new Set(["08-repeat-break", "09-while", "10-while-nested-if", "00-owner-a"]);
+    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
+      const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+      const ir = await pumlToIr(SRC);
+      const svg = await renderSvg(ir);
+      const all = ir.edges.map((e, i) => ({ i, e, p: pts(edgePath(svg, e.from, e.to)) })).filter(({ e }) => e.kind === "flow");
+      const exits = loopExits(ir).flatMap((l) => l.exits);
+      for (const i of exits) {
+        const exit = all.find((a) => a.i === i)!;
+        if (left.has(name)) expect(exit.p[1].x, `${name}: ${exit.e.from}>${exit.e.to} leaves to the left`).toBeLessThan(exit.p[0].x);
+        for (const other of all)
+          if (other !== exit) expect(routesCross(exit.p, other.p), `${name}: ${exit.e.from}>${exit.e.to} x ${other.e.from}>${other.e.to}`).toBe(false);
+      }
+    }
+  });
+
+  it("puts what follows a while below its loop, not beside its body", async () => {
+    const ir = await pumlToIr("@startuml\nstart\nwhile (¿Quedan comentarios?) is (sí)\n  :Reescribir comentario;\nendwhile (no)\n:Informar;\nstop\n@enduml\n");
+    const svg = await renderSvg(ir);
+    expect(tops(svg).get("action-2")!).toBeGreaterThan(tops(svg).get("action-1")! + 34);
   });
 
   it("never leaves the merge of an if inside a while from its top corner, where the branches enter", async () => {
