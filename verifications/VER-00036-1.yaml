@@ -20,4 +20,5 @@ verification:
     - tests/integration/activity.test.ts::draws an elseif chain inside a partition on one row, left to right, crossing no other edge
     - tests/integration/activity.test.ts::joins an edge that crosses a partition's border to the node inside, straight down
     - tests/integration/activity.test.ts::takes a break out of the middle of a partition by its side, through no node and across no other edge (PUML-147)
+    - tests/integration/activity.test.ts::leave the diamond's left and right corners, a switch's middle one its bottom, crossing nothing
   status: DRAFT
