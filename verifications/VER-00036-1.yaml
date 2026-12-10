@@ -32,4 +32,5 @@ verification:
     - tests/integration/activity.test.ts::draws 07-repeat-backward's loop as one column, with no crossings
     - tests/integration/activity.test.ts::draws 08-repeat-break's loop as one column, with no crossings
     - tests/integration/activity.test.ts::draws 09-while's loop as one column, with no crossings
+    - tests/integration/activity.test.ts::draws 21-loop-in-partition's two loops as one column, with no crossings
   status: DRAFT

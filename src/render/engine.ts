@@ -1384,7 +1384,8 @@ export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: num
  * decision: the branches keep their corners (PUML-148) and each comes into
  * the merge on its own. With part "runs", called before the loop rules,
  * only the runs move, and the loops' way backs and exits, drawn again after,
- * don't refuse a move.
+ * don't refuse a move. Otherwise the runs go before the merges and exits and
+ * again after them, a merge's chain stopping at the next decision.
  */
 export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, part: "runs" | "joins" = "joins"): void {
   if (!ir.nodes.some((n) => n.kind === "decision")) return;
@@ -1477,7 +1478,8 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
   // the runs alone before the loop rules; again, with the merges and exits, after them, for those the loops' routes
   // let through only once drawn
   if (part === "runs") heads.splice(0, heads.length, ...runs);
-  else heads.unshift(...runs);
+  // (and once more after the merges, which take a chain only down to the next decision: PUML-154, 21's ¿Falla?)
+  else heads.splice(0, heads.length, ...runs, ...heads, ...runs);
   // before the loop rules, their way backs and exits are still as the layout drew them and get drawn again: they
   // don't refuse a move
   const redrawn = new Set(part === "runs" ? loops.flatMap((l) => [l.back, ...l.exits]) : []);

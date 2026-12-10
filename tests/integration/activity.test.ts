@@ -837,4 +837,7 @@ describe("a loop's body on its axis (PUML-154)", () => {
   it("draws 07-repeat-backward's loop as one column, with no crossings", () => column("07-repeat-backward", ["Pedir dato", "Validar", "¿Inválido?", "Guardar"]));
   it("draws 08-repeat-break's loop as one column, with no crossings", () => column("08-repeat-break", ["Leer línea", "¿Fin de fichero?", "Procesar línea", "¿Más?"]));
   it("draws 09-while's loop as one column, with no crossings", () => column("09-while", ["¿Quedan comentarios?", "Reescribir comentario", "Informar"]));
+  // the merge after the while takes Probar under ¿Quedan comentarios?, and the repeat's condition follows (w2:p23, w2:pC)
+  it("draws 21-loop-in-partition's two loops as one column, with no crossings", () =>
+    column("21-loop-in-partition", ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?"]));
 });
