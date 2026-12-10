@@ -841,3 +841,36 @@ describe("a loop's body on its axis (PUML-154)", () => {
   it("draws 21-loop-in-partition's two loops as one column, with no crossings", () =>
     column("21-loop-in-partition", ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?"]));
 });
+
+describe("a route into a fork bar (PUML-156)", () => {
+  const draw = async (name: string) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    return { ir, ...(await flowLayout(ir)) };
+  };
+  it("drops straight from a loop's condition onto the fork below it, crossing nothing", async () => {
+    const { ir, placed, routes } = await draw("00-owner-a");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    const d = placed.find((q) => q.node.label === "¿Cambió?")!;
+    const fork = placed.find((q) => q.node.kind === "bar")!;
+    const into = routes.get(ir.edges.findIndex((e) => e.from === d.node.id && e.to === fork.node.id))!.points;
+    expect(into, "one vertical piece at ¿Cambió?'s centre").toEqual([{ x: d.x + d.w / 2, y: d.y + d.h }, { x: d.x + d.w / 2, y: fork.y }]);
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      for (const [j, o] of routes) if (j !== i) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  });
+  it("keeps a fork bar within its branches when the route into it comes from beyond, the route keeping its jog", async () => {
+    const { ir, placed, routes } = await draw("17-detach-kill");
+    const fork = placed.find((q) => q.node.kind === "bar" && ir.edges.filter((e) => e.from === q.node.id).length > 1)!;
+    const kids = ir.edges.filter((e) => e.from === fork.node.id).map((e) => placed.find((q) => q.node.id === e.to)!);
+    const centres = kids.map((q) => q.x + q.w / 2);
+    // BAR_PAD (12) past the outer branches' centres, as spanBars makes it
+    expect(fork.x + fork.w, "the bar ends past its right branch by its pad, not under Seguir").toBeLessThanOrEqual(Math.max(...centres) + 12);
+    const seguir = placed.find((q) => q.node.label === "Seguir")!;
+    expect(routes.get(ir.edges.findIndex((e) => e.from === seguir.node.id && e.to === fork.node.id))!.points.length, "Seguir's way in jogs").toBeGreaterThan(2);
+  });
+});
