@@ -2180,6 +2180,17 @@ describe("barAxis (PUML-165)", () => {
     expect(centre(placed, "p")).toBe(200);
     expect(routes.get(0)!.points).toEqual([{ x: 100, y: 40 }, { x: 100, y: 45 }, { x: 200, y: 45 }, { x: 200, y: 50 }]);
   });
+  it("leaves it all as it was when the route from beyond the chain meets it from the side (w2:pC on !107)", () => {
+    const k = n("k", "decision");
+    const { placed, routes } = scene(k);
+    placed[0] = at(k, 0, 0, 60, 40);
+    // out of k's bottom, down, then level into p's left side
+    routes.set(0, { points: [{ x: 30, y: 40 }, { x: 30, y: 65 }, { x: 70, y: 65 }] });
+    const before = routes.get(0);
+    barAxis(doc([k, p, f, a, b, j, q, e], [flow("k", "p"), ...edges.slice(1)]), placed, routes);
+    expect(centre(placed, "p")).toBe(100);
+    expect(routes.get(0)).toBe(before);
+  });
   it("leaves it all as it was when a moved box would overlap a node", () => {
     const o = n("o", "action");
     const { placed, routes } = scene();

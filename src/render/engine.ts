@@ -1987,6 +1987,9 @@ export function barAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
     if (!dx) continue;
     const ids = new Set(chain.map((p) => p.node.id));
     const next = new Map<number, Route>();
+    // a route from beyond the chain that meets it from the side can't take the jog: the whole move is refused, so
+    // nothing is left at the old place (w2:pC on !107)
+    let ok = true;
     for (const { e, i } of flows) {
       const r = routes.get(i)!;
       const a = ids.has(e.from);
@@ -2003,17 +2006,24 @@ export function barAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Rout
         // from beyond the chain into its far node: a jog half way down its last vertical piece
         const p0 = pts[n - 2];
         const p1 = pts[n - 1];
-        if (p0.x !== p1.x) continue;
+        if (p0.x !== p1.x) {
+          ok = false;
+          break;
+        }
         const ym = Math.round((p0.y + p1.y) / 2);
         next.set(i, { ...r, points: [...pts.slice(0, n - 1), { x: p0.x, y: ym }, { x: p1.x + dx, y: ym }, { x: p1.x + dx, y: p1.y }] });
       } else {
         const p0 = pts[0];
         const p1 = pts[1];
-        if (p0.x !== p1.x) continue;
+        if (p0.x !== p1.x) {
+          ok = false;
+          break;
+        }
         const ym = Math.round((p0.y + p1.y) / 2);
         next.set(i, { ...r, points: [{ x: p0.x + dx, y: p0.y }, { x: p0.x + dx, y: ym }, { x: p1.x, y: ym }, ...pts.slice(1)], label: r.label && { ...r.label, x: r.label.x + dx } });
       }
     }
+    if (!ok) continue;
     const moved = chain.map((p) => ({ ...p, x: p.x + dx }));
     const rest = leaves.filter((p) => !ids.has(p.node.id));
     const all = [...rest, ...moved];
