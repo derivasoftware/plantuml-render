@@ -768,6 +768,7 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     onAxis(level, out.placed, out.routes);
     rowAxis(level, out.placed, out.routes);
     spanBars(level, out.placed, out.routes);
+    barAxis(level, out.placed, out.routes);
     cornerLevel(level, out.placed, out.routes);
     joinAtMerges(level, out.placed, out.routes);
     return out;
@@ -1941,6 +1942,107 @@ export function cornerLevel(ir: RenderIr, placed: Placed[], routes: Map<number, 
       points.every((q, k) => k === 0 || !segmentCrosses(leaves, points[k - 1].x, points[k - 1].y, q.x, q.y, [d, u])) &&
       ![...routes].some(([j, o]) => j !== i && routesCross(points, o.points));
     if (clear) routes.set(i, { ...r, points });
+  }
+}
+
+/**
+ * A bar's one way in (a fork's, a split's) or out (a join's) comes to its
+ * centre, as PlantUML draws it (PUML-165): the straight chain on that side
+ * (actions, with the start above or the end below, one way in and one out)
+ * moves sideways until its first node is centred on the bar, the way between
+ * them one vertical piece. A route from beyond the chain keeps its way and
+ * takes a jog half way into (or out of) the chain's far node. Refused, all
+ * left as it was, when a moved box would overlap a node or a new route would
+ * pass through a node or cross another route.
+ */
+export function barAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+  const byId = new Map(placed.map((p) => [p.node.id, p]));
+  const flows = ir.edges.map((e, i) => ({ e, i })).filter(({ e, i }) => e.kind === "flow" && routes.has(i));
+  const leaves = placed.filter((p) => p.node.kind !== "container");
+  for (const bar of placed) {
+    if (bar.node.kind !== "bar") continue;
+    const ins = flows.filter(({ e }) => e.to === bar.node.id);
+    const outs = flows.filter(({ e }) => e.from === bar.node.id);
+    const up = outs.length > 1 && ins.length === 1;
+    const down = ins.length > 1 && outs.length === 1;
+    if (!up && !down) continue;
+    // the chain: from the bar's one way on that side, node by node while each has one way in and one out
+    const chain: Placed[] = [];
+    let link = up ? ins[0] : outs[0];
+    for (;;) {
+      const n = byId.get(up ? link.e.from : link.e.to);
+      if (!n || chain.includes(n) || n.node.parent !== bar.node.parent) break;
+      const kind = n.node.kind;
+      if (kind !== "action" && kind !== (up ? "start" : "end")) break;
+      const back = flows.filter(({ e }) => (up ? e.from : e.to) === n.node.id);
+      if (back.length !== 1) break;
+      chain.push(n);
+      const on = flows.filter(({ e }) => (up ? e.to : e.from) === n.node.id);
+      if (on.length !== 1) break;
+      link = on[0];
+    }
+    if (!chain.length) continue;
+    const cx = Math.round(bar.x + bar.w / 2);
+    const dx = cx - Math.round(chain[0].x + chain[0].w / 2);
+    if (!dx) continue;
+    const ids = new Set(chain.map((p) => p.node.id));
+    const next = new Map<number, Route>();
+    // a route from beyond the chain that meets it from the side can't take the jog: the whole move is refused, so
+    // nothing is left at the old place (w2:pC on !107)
+    let ok = true;
+    for (const { e, i } of flows) {
+      const r = routes.get(i)!;
+      const a = ids.has(e.from);
+      const b = ids.has(e.to);
+      if (!a && !b) continue;
+      const pts = r.points.map((q) => ({ ...q }));
+      const n = pts.length;
+      if (a && b) next.set(i, { ...r, points: pts.map((q) => ({ ...q, x: q.x + dx })), label: r.label && { ...r.label, x: r.label.x + dx } });
+      else if (e.from === bar.node.id || e.to === bar.node.id) {
+        const first = chain[0];
+        const points = up ? [{ x: cx, y: first.y + first.h }, { x: cx, y: bar.y }] : [{ x: cx, y: bar.y + bar.h }, { x: cx, y: first.y }];
+        next.set(i, { ...r, points, label: r.label && { ...r.label, x: cx + 6 } });
+      } else if (b) {
+        // from beyond the chain into its far node: a jog half way down its last vertical piece
+        const p0 = pts[n - 2];
+        const p1 = pts[n - 1];
+        if (p0.x !== p1.x) {
+          ok = false;
+          break;
+        }
+        const ym = Math.round((p0.y + p1.y) / 2);
+        next.set(i, { ...r, points: [...pts.slice(0, n - 1), { x: p0.x, y: ym }, { x: p1.x + dx, y: ym }, { x: p1.x + dx, y: p1.y }] });
+      } else {
+        const p0 = pts[0];
+        const p1 = pts[1];
+        if (p0.x !== p1.x) {
+          ok = false;
+          break;
+        }
+        const ym = Math.round((p0.y + p1.y) / 2);
+        next.set(i, { ...r, points: [{ x: p0.x + dx, y: p0.y }, { x: p0.x + dx, y: ym }, { x: p1.x, y: ym }, ...pts.slice(1)], label: r.label && { ...r.label, x: r.label.x + dx } });
+      }
+    }
+    if (!ok) continue;
+    const moved = chain.map((p) => ({ ...p, x: p.x + dx }));
+    const rest = leaves.filter((p) => !ids.has(p.node.id));
+    const all = [...rest, ...moved];
+    const at = new Map(all.map((p) => [p.node.id, p]));
+    const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    if (moved.some((m) => rest.some((o) => overlap(m, o)))) continue;
+    const after = new Map(routes);
+    for (const [i, r] of next) after.set(i, r);
+    const bad = [...after].some(([i, r]) => {
+      const e = ir.edges[i];
+      const ends = [at.get(e.from), at.get(e.to)].filter((p): p is Placed => !!p);
+      return (
+        r.points.some((q, k) => k > 0 && segmentCrosses(all, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
+        (next.has(i) && [...after].some(([j, o]) => j !== i && ir.edges[j].to !== e.to && ir.edges[j].from !== e.from && routesCross(r.points, o.points)))
+      );
+    });
+    if (bad) continue;
+    for (const m of moved) Object.assign(byId.get(m.node.id)!, { x: m.x });
+    for (const [i, r] of next) routes.set(i, r);
   }
 }
 

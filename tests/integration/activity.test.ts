@@ -1098,3 +1098,38 @@ describe("an if's side-corner branch (PUML-164)", () => {
   it("takes ¿Bloqueada?'s 'no' level to Hacer's centre, then straight down, crossing nothing (10)", () => check("10-while-nested-if", "¿Bloqueada?", "Hacer"));
   it("takes ¿A?'s 'no' level to Hacer B's centre, then straight down, crossing nothing (19)", () => check("19-nested", "¿A?", "Hacer B"));
 });
+
+describe("a bar's one way in or out (PUML-165)", () => {
+  const check = async (name: string, start: boolean, end: boolean) => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
+    const ir = await pumlToIr(SRC);
+    const { placed, routes } = await flowLayout(ir);
+    const centre = (p: (typeof placed)[number]) => p.x + p.w / 2;
+    const bars = placed.filter((q) => q.node.kind === "bar");
+    const one = (bar: (typeof placed)[number], from: boolean) => ir.edges.flatMap((e, i) => (e.kind === "flow" && (from ? e.from : e.to) === bar.node.id ? [i] : []));
+    if (start) {
+      const s = placed.find((q) => q.node.kind === "start")!;
+      const fork = bars.find((b) => one(b, true).length > 1)!;
+      expect(Math.abs(centre(s) - centre(fork)), "the start over the fork's centre").toBeLessThanOrEqual(1);
+      const way = routes.get(one(fork, false)[0])!.points;
+      expect(way.every((q) => Math.abs(q.x - centre(fork)) <= 1), "the way in one vertical piece at the centre").toBe(true);
+    }
+    if (end) {
+      const join = bars.find((b) => one(b, false).length > 1)!;
+      const way = routes.get(one(join, true)[0])!.points;
+      expect(way.every((q) => Math.abs(q.x - centre(join)) <= 1), "the way out one vertical piece at the centre").toBe(true);
+    }
+    const leaves = placed.filter((q) => q.node.kind !== "container");
+    const at = (id: string) => placed.find((q) => q.node.id === id)!;
+    for (const [i, r] of routes) {
+      const e = ir.edges[i];
+      for (let k = 1; k < r.points.length; k++)
+        expect(segmentCrosses(leaves, r.points[k - 1].x, r.points[k - 1].y, r.points[k].x, r.points[k].y, [at(e.from), at(e.to)]), `${e.from}>${e.to}`).toBe(false);
+      // (the ways into one merge share its bar by design)
+      for (const [j, o] of routes) if (j !== i && ir.edges[j].to !== e.to) expect(routesCross(r.points, o.points), `${e.from}>${e.to} x ${j}`).toBe(false);
+    }
+  };
+  it("puts 19's start over the fork bar's centre and its end under the join bar's, crossing nothing", () => check("19-nested", true, true));
+  it("puts 12's start over the fork bar's centre, crossing nothing", () => check("12-fork-end-merge", true, false));
+  it("puts 13's start over the split's centre and Procesar under the join's, crossing nothing", () => check("13-split", true, true));
+});
