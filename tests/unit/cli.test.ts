@@ -196,7 +196,7 @@ describe("renderFile", () => {
   });
 
   it("repeats a producer's notice as a warning and in the SVG", async () => {
-    const file = put("a.puml", "@startuml\nA -> B\n@enduml\n");
+    const file = put("a.puml", "@startuml\nA -- B\n@enduml\n"); // a class relation: "A -> B" alone is a sequence (PUML-136)
     const notice = "Nothing drawn: 1 relation reference entities that are not declared in this diagram.";
     const warnings: string[] = [];
     const svg = await renderFile(file, {}, (t) => warnings.push(t));

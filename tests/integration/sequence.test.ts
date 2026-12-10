@@ -92,6 +92,17 @@ describe("frontend sequence mapping", () => {
     expect(ir.nodes.find((n) => n.id === "Ghost")?.kind).toBe("lifeline");
   });
 
+  it("draws messages between undeclared names as a sequence, in order (PUML-136)", async () => {
+    const ir = await pumlToIr("@startuml\nAlice -> Bob : hello\nBob --> Alice : ok\n@enduml\n");
+    expect(ir.notice).toBeUndefined();
+    expect(ir.nodes.map((n) => [n.id, n.kind])).toEqual([["Alice", "lifeline"], ["Bob", "lifeline"]]);
+    expect(ir.edges.map((e) => [e.from, e.to, e.kind, e.label, e.order, e.dashed])).toEqual([
+      ["Alice", "Bob", "message", "hello", 0, undefined],
+      ["Bob", "Alice", "message", "ok", 1, true],
+    ]);
+    expect(await renderSvg(ir)).toContain(">hello<");
+  });
+
   it("keeps class diagrams on the class pipeline", async () => {
     const ir = await pumlToIr("@startuml\nclass A\nA --> B\n@enduml\n");
     expect(ir.nodes.every((n) => n.kind !== "lifeline")).toBe(true);

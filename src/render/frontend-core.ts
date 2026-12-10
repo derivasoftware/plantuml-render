@@ -50,17 +50,37 @@ export function decodeOperator(
   return { kind: "association", swapped: false };
 }
 
+/** A message arrow of a sequence diagram: a dashed core, maybe coloured
+ * (`-[#red]>`), with one arrowhead (`>`, `>>`, `\`, `/`, or reversed `<`),
+ * and none of a class diagram's ends (`.`, `|>`, `*`, `o`). */
+const MESSAGE_ARROW = /^(?:<<?|[\\/])?-+(?:\[[^\]]*\]-*)?(?:>>?|[\\/])?$/;
+
+/** Nodes only a class diagram declares. */
+const CLASS_ONLY = new Set(["class_declaration", "interface_declaration", "enum_declaration", "entity_body", "package_block", "namespace_block"]);
+
 /** A diagram is a sequence diagram when it declares participants or
- * frames — the same inference PlantUML itself makes. */
+ * frames, or when it is made of messages alone: relations whose every arrow
+ * is a message arrow, with nothing a class diagram declares. That is the
+ * inference PlantUML itself makes; participants are then declared by use
+ * (PUML-136). */
 export function isSequence(root: Node): boolean {
-  const walk = (node: Node): boolean => {
-    if (node.type === "participant_declaration" || node.type === "frame_block") {
-      return true;
-    }
-    if (node.type === "entity_body") return false;
-    return node.namedChildren.some(walk);
+  const all: Node[] = [];
+  const collect = (node: Node): void => {
+    all.push(node);
+    // a class's body is its own: nothing in it makes the diagram a sequence
+    if (node.type !== "entity_body") node.namedChildren.forEach(collect);
   };
-  return walk(root);
+  collect(root);
+  if (all.some((n) => n.type === "participant_declaration" || n.type === "frame_block")) return true;
+  if (all.some((n) => CLASS_ONLY.has(n.type))) return false;
+  const relations = all.filter((n) => n.type === "relation");
+  return (
+    relations.length > 0 &&
+    relations.every((r) => {
+      const op = r.childForFieldName("operator")?.text.trim() ?? "";
+      return MESSAGE_ARROW.test(op) && /[<>\\/]/.test(op);
+    })
+  );
 }
 
 const PARTICIPANT_KINDS = new Set([

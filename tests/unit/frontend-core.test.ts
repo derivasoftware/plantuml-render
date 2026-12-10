@@ -114,9 +114,17 @@ describe("isSequence", () => {
     expect(isSequence(parse("@startuml\nalt ok\nA -> B\nend\n@enduml\n"))).toBe(true);
   });
 
-  it("does not take bare messages or classes for a sequence", () => {
-    expect(isSequence(parse("@startuml\nA -> B\n@enduml\n"))).toBe(false);
+  it("takes messages alone for a sequence, its participants declared by use (PUML-136)", () => {
+    expect(isSequence(parse("@startuml\nA -> B : hi\nB --> A\n@enduml\n"))).toBe(true);
+    expect(isSequence(parse("@startuml\nA ->> B\nB <- C\nA -[#red]> C\n@enduml\n"))).toBe(true);
+  });
+
+  it("does not take classes, class relations or a class with messages for a sequence", () => {
     expect(isSequence(parse("@startuml\nclass A {\n + x\n}\n@enduml\n"))).toBe(false);
+    expect(isSequence(parse("@startuml\nclass A\nA --> B\n@enduml\n"))).toBe(false);
+    expect(isSequence(parse("@startuml\nA <|-- B\n@enduml\n"))).toBe(false);
+    expect(isSequence(parse("@startuml\nA ..> B\nA -> C\n@enduml\n"))).toBe(false);
+    expect(isSequence(parse("@startuml\nA -- B\n@enduml\n"))).toBe(false);
   });
 
   it("finds a declaration nested below the root", () => {
@@ -774,7 +782,8 @@ describe("treeToIr", () => {
 
   describe("relations with nothing to draw", () => {
     it("says how many relations have no declared entity", () => {
-      const ir = treeToIr(parse("@startuml\nA --> B\nC --> D\n@enduml\n"));
+      // class relations ("--", "..>"): arrows alone would be a sequence (PUML-136)
+      const ir = treeToIr(parse("@startuml\nA -- B\nC ..> D\n@enduml\n"));
       expect(ir.nodes).toEqual([]);
       expect(ir.edges).toHaveLength(2);
       expect(ir.notice).toBe(
@@ -783,7 +792,7 @@ describe("treeToIr", () => {
     });
 
     it("counts a single relation in the singular", () => {
-      const ir = treeToIr(parse("@startuml\nA --> B\n@enduml\n"));
+      const ir = treeToIr(parse("@startuml\nA -- B\n@enduml\n"));
       expect(ir.notice).toMatch(/^Nothing drawn: 1 relation /);
     });
 
@@ -839,7 +848,7 @@ describe("treeToIr page", () => {
   });
 
   it("keeps the page on a diagram drawn as a notice that its relations name nothing declared", () => {
-    const ir = treeToIr(parse("@startuml\ntitle T\nA --> B\n@enduml\n"));
+    const ir = treeToIr(parse("@startuml\ntitle T\nA -- B\n@enduml\n"));
     expect(ir.notice ?? "").toMatch(/Nothing drawn/);
     expect(ir.page).toEqual({ title: { lines: ["T"] } });
   });

@@ -8,4 +8,5 @@ verification:
   test_ids:
     - "tests/integration/sequence.test.ts::maps the evidence-scoped corpus constructs"
     - "tests/integration/sequence.test.ts::creates lifelines on first use for undeclared names"
+    - "tests/integration/sequence.test.ts::draws messages between undeclared names as a sequence, in order (PUML-136)"
     - "tests/integration/sequence.test.ts::keeps class diagrams on the class pipeline"
