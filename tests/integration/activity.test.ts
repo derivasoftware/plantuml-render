@@ -445,8 +445,8 @@ describe("a loop's way back (PUML-141)", () => {
   });
 
   it("lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus", async () => {
-    const left = new Set(["08-repeat-break", "09-while", "10-while-nested-if", "00-owner-a"]);
-    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested"]) {
+    const left = new Set(["08-repeat-break", "09-while", "10-while-nested-if", "00-owner-a", "21-loop-in-partition"]);
+    for (const name of ["00-owner-a", "06-repeat", "07-repeat-backward", "08-repeat-break", "09-while", "10-while-nested-if", "19-nested", "21-loop-in-partition"]) {
       const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", `${name}.puml`), "utf8");
       const ir = await pumlToIr(SRC);
       const svg = await renderSvg(ir);
@@ -535,5 +535,46 @@ describe("a loop inside a partition (PUML-138)", () => {
     const top = (label: string) => placed.find((p) => p.node.label === label)!.y;
     const down = ["Leer", "¿Quedan comentarios?", "Responder", "Probar", "¿Falla?", "Publicar"].map(top);
     for (let i = 1; i < down.length; i++) expect(down[i], `step ${i}`).toBeGreaterThan(down[i - 1]);
+  });
+});
+
+describe("a partition laid out as a drawing of its own (PUML-139)", () => {
+  const edgePath = (svg: string, from: string, to: string) =>
+    new RegExp(`data-from="${from}" data-to="${to}"[^>]*>(?:<title>[^<]*</title>)?<path class="pr-edge-hit" d="([^"]*)"`).exec(svg)?.[1] ?? "";
+  const pts = (d: string) => [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  it("draws an elseif chain inside a partition on one row, left to right, crossing no other edge", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "22-elseif-in-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const chain = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge").map((n) => n.id);
+    expect(chain).toHaveLength(3);
+    const box = (id: string) => {
+      const m = svg.match(new RegExp(`data-id="${id}" class="pr-decision[^"]*"><path d="M(-?[\\d.]+),(-?[\\d.]+)`));
+      expect(m, id).not.toBeNull();
+      return { x: Number(m![1]), y: Number(m![2]) };
+    };
+    const row = chain.map(box);
+    expect(new Set(row.map((p) => p.y)).size).toBe(1);
+    expect(row[0].x).toBeLessThan(row[1].x);
+    expect(row[1].x).toBeLessThan(row[2].x);
+    const all = ir.edges.filter((e) => e.kind === "flow").map((e) => ({ e, p: pts(edgePath(svg, e.from, e.to)) }));
+    for (const a of all)
+      for (const b of all)
+        if (a !== b && a.e.from !== b.e.from && a.e.to !== b.e.to)
+          expect(routesCross(a.p, b.p), `${a.e.from}>${a.e.to} x ${b.e.from}>${b.e.to}`).toBe(false);
+  });
+
+  it("joins an edge that crosses a partition's border to the node inside, straight down", async () => {
+    const SRC = readFileSync(join(import.meta.dirname, "..", "corpus", "activity", "14-partition.puml"), "utf8");
+    const ir = await pumlToIr(SRC);
+    const svg = await renderSvg(ir);
+    const inside = new Set(ir.nodes.filter((n) => n.parent).map((n) => n.id));
+    const crossing = ir.edges.filter((e) => e.kind === "flow" && inside.has(e.from) !== inside.has(e.to));
+    expect(crossing.length).toBeGreaterThan(0);
+    for (const e of crossing) {
+      const p = pts(edgePath(svg, e.from, e.to));
+      const [a, b] = inside.has(e.to) ? p.slice(-2) : p.slice(0, 2);
+      expect(a.x, `${e.from}>${e.to}`).toBe(b.x);
+    }
   });
 });

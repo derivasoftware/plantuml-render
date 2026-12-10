@@ -17,4 +17,6 @@ verification:
     - tests/integration/activity.test.ts::lets a loop's exits leave down the left of the loop, crossing no other edge, in every loop of the corpus
     - tests/integration/activity.test.ts::puts what follows a while below its loop, not beside its body
     - tests/integration/activity.test.ts::is laid out top down, as at the top level
+    - tests/integration/activity.test.ts::draws an elseif chain inside a partition on one row, left to right, crossing no other edge
+    - tests/integration/activity.test.ts::joins an edge that crosses a partition's border to the node inside, straight down
   status: DRAFT
