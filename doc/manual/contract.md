@@ -52,7 +52,9 @@ it, and a document without it lays out as before (contract v1, additive;
 `before` (optional, on a node) is the mirror of `beside`: the node sits in
 the row of the node it names, ahead of it. The bundled frontend sets
 `beside` on a note on the right (and on a floating note) and `before` on
-a note on the left, so notes sit next to their node as in PlantUML. The
+a note on the left, so notes sit next to their node as in PlantUML. A
+note on `top` or `bottom`, and one that names no side, is drawn on the
+right (PUML-142). The
 same limits apply: honoured at the top level, never drawn, ignorable, and
 a document without it lays out as before (contract v1, additive; 0.30.0).
 
@@ -60,4 +62,6 @@ a document without it lays out as before (contract v1, additive; 0.30.0).
 drawn in, as PlantUML's `-[#red]->` gives it: a colour name or a 3- or
 6-digit hex value, nothing else (the schema says so, so no other text
 reaches the SVG). Absent, the theme's edge colour, as before (contract v1,
-additive; 0.31.0).
+additive; 0.31.0). A hollow arrowhead (a realisation's, an inheritance's)
+keeps its outline in that colour and its inside in the box fill, as an
+uncoloured one does, so it still reads as hollow (PUML-142).

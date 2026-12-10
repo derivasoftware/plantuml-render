@@ -189,6 +189,11 @@ describe("activityToIr", () => {
     expect(ir.edges.some((e) => e.kind === "attachment")).toBe(false);
   });
 
+  it("ends a floating note's block that no end note closes at the next statement, or at the diagram's end, with the lines it has", () => {
+    const ir = toIr(":a;", "floating note left", "  first", "  second", ":b;", "floating note right", "  last");
+    expect(ir.nodes.map((n) => `${n.kind}:${n.label}`)).toEqual(["action:a", "note:first\nsecond", "action:b", "note:last"]);
+  });
+
   it("lays each elseif decision beside the one before it, and nothing else", () => {
     const ir = toIr("if (a?) then (yes)", ":a;", "elseif (b?) then (yes)", ":b;", "elseif (c?) then (yes)", ":c;", "else (no)", ":d;", "endif");
     const decisions = ir.nodes.filter((n) => n.kind === "decision" && n.classifier !== "merge");

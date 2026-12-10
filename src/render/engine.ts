@@ -296,6 +296,8 @@ const FLOW_OPTIONS = {
   "elk.layered.spacing.nodeNodeBetweenLayers": "36",
   "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
   "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+  // a straight arrow's label on its right, beside it, as PlantUML (PUML-142)
+  "elk.layered.edgeLabels.sideSelection": "ALWAYS_UP",
 };
 
 const UPWARD = new Set(["inheritance", "realization"]);
@@ -1111,8 +1113,10 @@ export function acrossRoute(placed: Placed[], edge: IrEdge): Route | undefined {
   const s = placed.find((p) => p.node.id === edge.from);
   const t = placed.find((p) => p.node.id === edge.to);
   if (!s || !t) return undefined;
-  const sy = Math.round(s.y + s.h / 2);
   const ty = Math.round(t.y + t.h / 2);
+  // middles that differ only by rounding are one row: a straight line at the
+  // target's, not a one-pixel jog (PUML-142)
+  const sy = Math.abs(Math.round(s.y + s.h / 2) - ty) <= 1 ? ty : Math.round(s.y + s.h / 2);
   const sx = Math.round(t.x >= s.x ? s.x + s.w : s.x);
   const tx = Math.round(t.x >= s.x ? t.x : t.x + t.w);
   const mid = Math.round((sx + tx) / 2);
