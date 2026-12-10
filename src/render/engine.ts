@@ -761,6 +761,8 @@ export async function flowLayout(ir: RenderIr): Promise<{ placed: Placed[]; rout
     const hints = exitHints(level);
     const out = await layout(hints.length ? { ...level, edges: [...level.edges, ...hints] } : level, fixed);
     for (const i of [...out.routes.keys()]) if (i >= level.edges.length) out.routes.delete(i);
+    // straight runs onto their axis first, so the loops' channels go round them (PUML-154)
+    onAxis(level, out.placed, out.routes, "runs");
     loopRoutes(level, out.placed, out.routes);
     backwardBeside(level, out.placed, out.routes);
     onAxis(level, out.placed, out.routes);
@@ -1373,8 +1375,19 @@ export function segmentCrosses(leaves: Placed[], x0: number, y0: number, x1: num
  * a moved route would cross a node or another route, or a box would leave
  * the container it sits in. A fork's join keeps its place (PUML-150), and
  * an elseif row's merge its own (PUML-131).
+ *
+ * Straight runs come first, top down (PUML-154): a loop decision's one
+ * branch that stays in the loop (a while's body, what follows a break's
+ * test; not a repeat's backward action, PUML-151) comes under the decision,
+ * and a node with one way in under the node before it when that one has one
+ * way out. A run never starts at an if's or a switch's branch nor moves its
+ * decision: the branches keep their corners (PUML-148) and each comes into
+ * the merge on its own. With part "runs", called before the loop rules,
+ * only the runs move, and the loops' way backs and exits, drawn again after,
+ * don't refuse a move. Otherwise the runs go before the merges and exits and
+ * again after them, a merge's chain stopping at the next decision.
  */
-export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>): void {
+export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route>, part: "runs" | "joins" = "joins"): void {
   if (!ir.nodes.some((n) => n.kind === "decision")) return;
   const byId = new Map(placed.map((p) => [p.node.id, p]));
   const order = new Map(ir.nodes.map((n, i) => [n.id, i]));
@@ -1430,6 +1443,46 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     // a lone survivor already told to come back under its decision (PUML-135)
     else for (const n of ir.nodes) if (n.under === d.id) heads.push({ d: d.id, head: n.id });
   }
+  // first, top down, the straight runs (PUML-154): a while's body under its decision, and a node with one way in
+  // under the node before it when that one has one way out; then the merges and exits above, inner ones first
+  // an if's or a switch's decision: not a loop's (a way back in or out, a branch straight to a way back's source, as
+  // above, or a branch out of the loop)
+  const exitFrom = new Set(loops.flatMap((l) => l.exits.map((i) => ir.edges[i].from)));
+  const ifLike = (n: RenderIr["nodes"][number] | undefined) =>
+    !!n && n.kind === "decision" && n.classifier !== "merge" && !backTouches.has(n.id) && !exitFrom.has(n.id) && !outOf(n.id).some(({ e }) => backFrom.has(e.to));
+  const runs: { d: string; head: string }[] = [];
+  for (const a of ir.nodes) {
+    if (inRow.has(a.id) || a.kind === "bar" || a.kind === "container") continue;
+    const outs = outOf(a.id);
+    if (a.kind === "decision" && a.classifier !== "merge") {
+      // a loop's decision: its one branch that stays in the loop (a while's body, what follows a break's test), not
+      // a repeat's backward action (beside the loop, PUML-151)
+      if (ifLike(a)) continue;
+      const own = new Set(loops.filter((l) => l.own.has(a.id)).flatMap((l) => [...l.own]));
+      const beside = (id: string) => flows.some(({ e }) => back(e) && e.from === id && e.to !== a.id);
+      const body = outs.filter(({ e }) => !back(e) && own.has(e.to) && !beside(e.to));
+      if (body.length === 1) runs.push({ d: a.id, head: body[0].e.to });
+      continue;
+    }
+    if (outs.length !== 1) continue;
+    // never from a branch of an if or a switch: its branches keep their corners and each comes into the merge on its own
+    const from = inTo(a.id).map(({ e }) => ir.nodes[order.get(e.from) ?? -1]);
+    if (from.some(ifLike)) continue;
+    const b = ir.nodes[order.get(outs[0].e.to) ?? -1];
+    // a lone survivor comes back under its decision instead (PUML-135)
+    if (!b || b.under || inRow.has(b.id) || b.kind === "bar" || b.kind === "container" || inTo(b.id).length !== 1) continue;
+    // nor onto an if's or a switch's decision, which would leave its branches behind
+    if (ifLike(b)) continue;
+    runs.push({ d: a.id, head: b.id });
+  }
+  // the runs alone before the loop rules; again, with the merges and exits, after them, for those the loops' routes
+  // let through only once drawn
+  if (part === "runs") heads.splice(0, heads.length, ...runs);
+  // (and once more after the merges, which take a chain only down to the next decision: PUML-154, 21's ¿Falla?)
+  else heads.splice(0, heads.length, ...runs, ...heads, ...runs);
+  // before the loop rules, their way backs and exits are still as the layout drew them and get drawn again: they
+  // don't refuse a move
+  const redrawn = new Set(part === "runs" ? loops.flatMap((l) => [l.back, ...l.exits]) : []);
   const leaves = () => placed.filter((p) => p.node.kind !== "container");
   for (const { d, head } of heads) {
     const dp = byId.get(d);
@@ -1517,17 +1570,18 @@ export function onAxis(ir: RenderIr, placed: Placed[], routes: Map<number, Route
     const after = new Map(routes);
     for (const [i, r] of next) after.set(i, r);
     const crosses = [...next].some(([i, r]) => {
+      if (redrawn.has(i)) return false;
       const e = ir.edges[i];
       const ends = [at.get(e.from), at.get(e.to)].filter((p): p is Placed => !!p);
       return (
         r.points.some((q, k) => k > 0 && segmentCrosses(all, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, ends)) ||
-        [...after].some(([j, o]) => j !== i && !(ir.edges[j].to === ir.edges[i].to && ir.edges[j].to === head) && routesCross(r.points, o.points))
+        [...after].some(([j, o]) => j !== i && !redrawn.has(j) && !(ir.edges[j].to === ir.edges[i].to && ir.edges[j].to === head) && routesCross(r.points, o.points))
       );
     });
     if (crosses) continue;
     // and no other route runs through a moved box
     const through = [...routes].some(([i, r]) => {
-      if (next.has(i)) return false;
+      if (next.has(i) || redrawn.has(i)) return false;
       const e = ir.edges[i];
       const hit = moved.filter((m) => m.node.id !== e.from && m.node.id !== e.to);
       return r.points.some((q, k) => k > 0 && segmentCrosses(hit, r.points[k - 1].x, r.points[k - 1].y, q.x, q.y, []));
