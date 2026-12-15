@@ -1221,3 +1221,21 @@ describe("a join as wide as its fork when a branch is detached (PUML-170)", () =
     }
   });
 });
+
+describe("activity multiline action (PUML-172)", () => {
+  const written = (body: string) => `@startuml\nstart\n${body}\n:after;\nstop\n@enduml\n`;
+  const texts = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+
+  it("draws an action written over several lines as the one action the escaped-newline form draws", async () => {
+    const spanned = await pumlToIr(written(":first line\nsecond line;"));
+    const escaped = await pumlToIr(written(":first line\\nsecond line;"));
+    expect(kinds(spanned)).toEqual(["start", "action", "action", "end"]);
+    expect(kinds(spanned)).toEqual(kinds(escaped));
+    expect(flows(spanned)).toEqual(flows(escaped));
+    // the grammar's multiline token ends with its closing line's newline: no empty last line
+    expect(spanned.nodes.find((n) => n.id === "action-1")!.label).toBe("first line\nsecond line");
+    const drawn = texts(await renderSvg(spanned));
+    expect(drawn).toEqual(["first line", "second line", "after"]);
+    expect(drawn).toEqual(texts(await renderSvg(escaped)));
+  });
+});

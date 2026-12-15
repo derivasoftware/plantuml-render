@@ -1,0 +1,10 @@
+verification:
+  id: VER-00044-1
+  req_id: REQ-00024-1
+  title: Integration test draws an action written over several lines as the one action its escaped-newline form draws
+  description: >
+    An activity action whose text runs over several lines up to the line that closes it (PUML-172) folds into the same flow as the form written with \n: the same nodes and flow edges, one action labelled with both lines and no empty last line, and the same text lines drawn in the SVG. With the grammar before v0.16.12 the action was missing from the drawing.
+  method: test
+  test_ids:
+    - tests/integration/activity.test.ts::draws an action written over several lines as the one action the escaped-newline form draws
+  status: DRAFT
